@@ -26,7 +26,7 @@ export function AlertsPanel() {
   const connect = async () => {
     setIsSending(true);
     alertsService.setTelegram({ token: token.trim(), chatId: chatId.trim() });
-    const sent = await alertsService.sendTelegram('Xandeum Observer is connected. New alerts will arrive here while the site is open.');
+    const sent = await alertsService.sendTelegram('Xandeum Node Monitor is connected. New alerts will arrive here while the site is open.');
     setIsSending(false);
     if (!sent) alertsService.setTelegram(null);
     toast(

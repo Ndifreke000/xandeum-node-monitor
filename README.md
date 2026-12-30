@@ -1,4 +1,4 @@
-# Xandeum Observer
+# Xandeum Node Monitor
 
 A website that watches the storage nodes (pNodes) of the Xandeum network. It shows which nodes are up, how fast they
 answer, how full they are, and which ones need care.
@@ -15,8 +15,8 @@ page and a Retry button. Add `?sample` to the address to see it at any time.
 You need Node.js 20 or newer.
 
 ```bash
-git clone https://github.com/Ndifreke000/xandeum-observer.git
-cd xandeum-observer
+git clone https://github.com/Ndifreke000/xandeum-node-monitor.git
+cd xandeum-node-monitor
 npm install
 npm run dev
 ```
