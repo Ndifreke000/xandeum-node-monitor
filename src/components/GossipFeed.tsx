@@ -26,9 +26,9 @@ export function GossipFeed({ nodes, className }: GossipFeedProps) {
         // Initial events if we have nodes
         if (prevNodesRef.current.length === 0 && nodes.length > 0) {
             const initialEvents: GossipEvent[] = nodes.slice(0, 8).map(node => ({
-                id: Math.random().toString(36).substr(2, 9),
+                id: crypto.randomUUID(),
                 type: 'discovery',
-                message: `BOOTSTRAP: Discovered pNode [${node.id.slice(0, 12)}...] at ${node.ip}`,
+                message: `Found ${node.ip}`,
                 timestamp: new Date(),
                 nodeId: node.id
             }));
@@ -44,25 +44,25 @@ export function GossipFeed({ nodes, className }: GossipFeedProps) {
             const prevNode = prevNodesRef.current.find(n => n.id === node.id);
             if (!prevNode) {
                 newEvents.push({
-                    id: Math.random().toString(36).substr(2, 9),
+                    id: crypto.randomUUID(),
                     type: 'discovery',
-                    message: `GOSSIP: New node joined network: ${node.id.slice(0, 12)}...`,
+                    message: `New node: ${node.ip}`,
                     timestamp: new Date(),
                     nodeId: node.id
                 });
             } else if (prevNode.status !== node.status) {
                 newEvents.push({
-                    id: Math.random().toString(36).substr(2, 9),
+                    id: crypto.randomUUID(),
                     type: 'status_change',
-                    message: `ANOMALY: Node ${node.id.slice(0, 12)} status changed to [${node.status.toUpperCase()}]`,
+                    message: `${node.ip} is now ${node.status}`,
                     timestamp: new Date(),
                     nodeId: node.id
                 });
-            } else if (node.metrics.latency > 500 && prevNode.metrics.latency <= 500) {
+            } else if ((node.metrics.latency ?? 0) > 500 && (prevNode.metrics.latency ?? 0) <= 500) {
                 newEvents.push({
-                    id: Math.random().toString(36).substr(2, 9),
+                    id: crypto.randomUUID(),
                     type: 'status_change',
-                    message: `ANOMALY: Latency spike detected on ${node.id.slice(0, 12)}... (${node.metrics.latency}ms)`,
+                    message: `${node.ip} is slow: ${node.metrics.latency}ms`,
                     timestamp: new Date(),
                     nodeId: node.id
                 });
@@ -96,7 +96,7 @@ export function GossipFeed({ nodes, className }: GossipFeedProps) {
             <div className="bg-muted/30 px-3 py-2 border-b border-border/50 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                     <Terminal className="h-3 w-3 text-emerald-500" />
-                    <span className="text-muted-foreground uppercase tracking-tighter font-bold">pRPC Gossip Monitor</span>
+                    <span className="text-muted-foreground uppercase tracking-tighter font-bold">Changes since you opened this page</span>
                 </div>
                 <div className="flex gap-1.5">
                     <div className="w-2 h-2 rounded-full bg-rose-500/50" />

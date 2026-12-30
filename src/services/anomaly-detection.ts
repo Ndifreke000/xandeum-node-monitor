@@ -1,4 +1,5 @@
-import { PNode } from '@/types/pnode';
+import type { PNode } from '@/types/pnode';
+import { averageKnown } from '@/lib/format';
 
 export interface Anomaly {
   id: string;
@@ -23,19 +24,24 @@ export interface AnomalyStats {
   mediumCount: number;
   lowCount: number;
   affectedNodes: number;
-  detectionRate: number;
 }
 
-class AnomalyDetectionService {
-  private anomalyHistory: Map<string, Anomaly[]> = new Map();
-  private baselineMetrics: Map<string, { latency: number; uptime: number }> = new Map();
+/** Average latency of the online nodes that could be measured. */
+export function averageLatency(nodes: PNode[]): number | null {
+  return averageKnown(nodes.filter(n => n.status === 'online').map(n => n.metrics.latency));
+}
 
+/** More than 2.5 times the network average, and slow enough to matter. */
+export function isMuchSlower(latency: number, networkAverage: number | null): boolean {
+  return networkAverage !== null && networkAverage > 0 && latency > networkAverage * 2.5 && latency > 100;
+}
+
+export class AnomalyDetectionService {
   /**
    * Detect anomalies across all nodes
    */
   detectAnomalies(nodes: PNode[]): Anomaly[] {
     const anomalies: Anomaly[] = [];
-    const now = Date.now();
 
     // Calculate network baseline
     const networkBaseline = this.calculateNetworkBaseline(nodes);
@@ -58,15 +64,6 @@ class AnomalyDetectionService {
       if (perfAnomaly) anomalies.push(perfAnomaly);
     });
 
-    // Store in history
-    anomalies.forEach(anomaly => {
-      const history = this.anomalyHistory.get(anomaly.nodeId) || [];
-      history.push(anomaly);
-      // Keep only last 100 anomalies per node
-      if (history.length > 100) history.shift();
-      this.anomalyHistory.set(anomaly.nodeId, history);
-    });
-
     return anomalies;
   }
 
@@ -83,7 +80,7 @@ class AnomalyDetectionService {
       return { avgLatency: 0, avgUptime: 0, avgHealth: 0 };
     }
 
-    const avgLatency = onlineNodes.reduce((sum, n) => sum + n.metrics.latency, 0) / onlineNodes.length;
+    const avgLatency = averageLatency(nodes) ?? 0;
     const avgUptime = onlineNodes.reduce((sum, n) => sum + n.metrics.uptime, 0) / onlineNodes.length;
     const avgHealth = onlineNodes.reduce((sum, n) => sum + n.health.total, 0) / onlineNodes.length;
 
@@ -91,15 +88,16 @@ class AnomalyDetectionService {
   }
 
   /**
-   * Detect latency spikes (> 3x standard deviation from baseline)
+   * Detect latency spikes: more than 2.5 times the network average
    */
   private detectLatencySpike(node: PNode, networkAvgLatency: number): Anomaly | null {
-    const threshold = networkAvgLatency * 2.5; // 2.5x network average
-    const deviation = ((node.metrics.latency - networkAvgLatency) / networkAvgLatency) * 100;
+    const latency = node.metrics.latency;
 
-    if (node.metrics.latency > threshold && node.metrics.latency > 100) {
-      const severity = this.calculateSeverity(deviation);
-      const score = Math.min(100, deviation);
+    if (latency !== null && isMuchSlower(latency, networkAvgLatency)) {
+      const deviation = ((latency - networkAvgLatency) / networkAvgLatency) * 100;
+      const ratio = latency / networkAvgLatency;
+      const severity = ratio > 6 ? 'critical' : ratio > 4 ? 'high' : 'medium';
+      const score = Math.min(100, Math.round((ratio / 6) * 100));
 
       return {
         id: `${node.id}-latency-${Date.now()}`,
@@ -108,14 +106,14 @@ class AnomalyDetectionService {
         severity,
         score,
         timestamp: Date.now(),
-        description: `Latency spike detected: ${node.metrics.latency.toFixed(0)}ms (${deviation.toFixed(0)}% above baseline)`,
+        description: `Latency spike detected: ${latency.toFixed(0)}ms (${deviation.toFixed(0)}% above baseline)`,
         metrics: {
-          current: node.metrics.latency,
+          current: latency,
           baseline: networkAvgLatency,
           deviation
         },
         recommendation: severity === 'critical' 
-          ? 'Immediate investigation required. Check network connectivity and node resources.'
+          ? 'Check the network connection and the load on the node.'
           : 'Monitor closely. Consider restarting node if issue persists.'
       };
     }
@@ -128,7 +126,7 @@ class AnomalyDetectionService {
    */
   private detectOfflinePattern(node: PNode): Anomaly | null {
     if (node.status === 'offline' || node.status === 'unstable') {
-      const uptimeScore = 100 - node.metrics.uptime;
+      const score = node.status === 'offline' ? 100 : 60;
       const severity = node.status === 'offline' ? 'critical' : 'high';
 
       return {
@@ -136,13 +134,13 @@ class AnomalyDetectionService {
         nodeId: node.id,
         type: 'offline_pattern',
         severity,
-        score: uptimeScore,
+        score,
         timestamp: Date.now(),
-        description: `Node ${node.status}: Uptime at ${node.metrics.uptime.toFixed(1)}%`,
+        description: `Node is ${node.status}. Last seen ${new Date(node.metrics.lastSeen).toLocaleString()}`,
         metrics: {
           current: node.metrics.uptime,
-          baseline: 99.9,
-          deviation: 99.9 - node.metrics.uptime
+          baseline: 100,
+          deviation: 100 - node.metrics.uptime
         },
         recommendation: node.status === 'offline'
           ? 'Node is offline. Check system status and restart if necessary.'
@@ -161,7 +159,7 @@ class AnomalyDetectionService {
 
     if (usagePercent > 90) {
       const severity = usagePercent > 95 ? 'critical' : 'high';
-      const score = usagePercent;
+      const score = Math.round(usagePercent);
 
       return {
         id: `${node.id}-storage-${Date.now()}`,
@@ -177,7 +175,7 @@ class AnomalyDetectionService {
           deviation: usagePercent - 80
         },
         recommendation: usagePercent > 95
-          ? 'URGENT: Storage nearly full. Expand capacity immediately or risk data loss.'
+          ? 'Storage is nearly full. Add capacity now.'
           : 'Storage usage high. Plan capacity expansion soon.'
       };
     }
@@ -199,7 +197,7 @@ class AnomalyDetectionService {
         nodeId: node.id,
         type: 'performance_degradation',
         severity,
-        score: healthDrop,
+        score: Math.round(healthDrop),
         timestamp: Date.now(),
         description: `Performance degraded: Health score ${node.health.total}/100 (${healthDrop.toFixed(0)} points below network average)`,
         metrics: {
@@ -236,32 +234,8 @@ class AnomalyDetectionService {
       highCount: anomalies.filter(a => a.severity === 'high').length,
       mediumCount: anomalies.filter(a => a.severity === 'medium').length,
       lowCount: anomalies.filter(a => a.severity === 'low').length,
-      affectedNodes,
-      detectionRate: anomalies.length > 0 ? (affectedNodes / anomalies.length) * 100 : 0
+      affectedNodes
     };
-  }
-
-  /**
-   * Get anomaly history for a node
-   */
-  getNodeAnomalyHistory(nodeId: string): Anomaly[] {
-    return this.anomalyHistory.get(nodeId) || [];
-  }
-
-  /**
-   * Clear old anomalies (older than 24 hours)
-   */
-  clearOldAnomalies(): void {
-    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
-    
-    this.anomalyHistory.forEach((anomalies, nodeId) => {
-      const filtered = anomalies.filter(a => a.timestamp > dayAgo);
-      if (filtered.length > 0) {
-        this.anomalyHistory.set(nodeId, filtered);
-      } else {
-        this.anomalyHistory.delete(nodeId);
-      }
-    });
   }
 }
 

@@ -1,4 +1,5 @@
-import { PNode } from '@/types/pnode';
+import type { PNode } from '@/types/pnode';
+import { averageLatency } from './anomaly-detection';
 
 export interface ReputationScore {
   nodeId: string;
@@ -23,9 +24,6 @@ export interface ReputationLeaderboard {
 }
 
 class ReputationService {
-  private reputationCache: Map<string, ReputationScore> = new Map();
-  private readonly DECAY_RATE = 0.95; // 5% decay per day for inactive nodes
-
   /**
    * Calculate reputation score for a node
    */
@@ -42,7 +40,7 @@ class ReputationService {
     const badges = this.awardBadges(node, components, totalScore);
     const trustLevel = this.determineTrustLevel(totalScore);
 
-    const reputation: ReputationScore = {
+    return {
       nodeId: node.id,
       totalScore: Math.round(totalScore),
       tier,
@@ -52,9 +50,6 @@ class ReputationService {
       trustLevel,
       lastUpdated: Date.now()
     };
-
-    this.reputationCache.set(node.id, reputation);
-    return reputation;
   }
 
   /**
@@ -76,7 +71,9 @@ class ReputationService {
    * Calculate performance score (0-25 points)
    */
   private calculatePerformanceScore(node: PNode, allNodes: PNode[]): number {
-    const avgLatency = allNodes.reduce((sum, n) => sum + n.metrics.latency, 0) / allNodes.length;
+    const avgLatency = averageLatency(allNodes);
+    // Unknown latency gets the middle score: neither rewarded nor punished
+    if (node.metrics.latency === null || !avgLatency) return 12.5;
     const latencyScore = Math.max(0, 25 - (node.metrics.latency / avgLatency) * 10);
     
     return Math.min(25, latencyScore);
@@ -96,10 +93,9 @@ class ReputationService {
    * Calculate longevity score (0-20 points)
    */
   private calculateLongevityScore(node: PNode): number {
-    // Based on how long the node has been discovered
-    const discoveredAt = new Date(node.discoveredAt).getTime();
-    const ageInDays = (Date.now() - discoveredAt) / (1000 * 60 * 60 * 24);
-    
+    // Days the node has run without a restart
+    const ageInDays = node.metrics.uptimeSeconds / 86400;
+
     if (ageInDays >= 90) return 20;
     if (ageInDays >= 60) return 17;
     if (ageInDays >= 30) return 14;
@@ -136,28 +132,28 @@ class ReputationService {
     const badges: string[] = [];
 
     // Uptime badges
-    if (components.uptime >= 29) badges.push('🏆 99.9% Uptime');
-    if (components.uptime >= 25) badges.push('⭐ High Availability');
+    if (components.uptime >= 29) badges.push('7 Days Up');
+    if (components.uptime >= 25) badges.push('High Availability');
 
     // Performance badges
-    if (components.performance >= 23) badges.push('⚡ Lightning Fast');
-    if (node.metrics.latency < 50) badges.push('🚀 Ultra Low Latency');
+    if (components.performance >= 23) badges.push('Fast for the Network');
+    if (node.metrics.latency !== null && node.metrics.latency < 50) badges.push('Under 50ms');
 
     // Reliability badges
-    if (components.reliability >= 23) badges.push('🛡️ Rock Solid');
-    if (node.health.total >= 95) badges.push('💎 Perfect Health');
+    if (components.reliability >= 23) badges.push('Rock Solid');
+    if (node.health.total >= 95) badges.push('Top Health');
 
     // Longevity badges
-    if (components.longevity >= 18) badges.push('🎖️ Veteran Node');
-    if (components.longevity >= 14) badges.push('📅 Long-term Operator');
+    if (components.longevity >= 17) badges.push('60 Days Up');
+    if (components.longevity >= 14) badges.push('30 Days Up');
 
     // Overall badges
-    if (totalScore >= 95) badges.push('👑 Elite Node');
-    if (totalScore >= 90) badges.push('🌟 Top Performer');
+    if (totalScore >= 95) badges.push('Elite Node');
+    if (totalScore >= 90) badges.push('Top Performer');
 
     // Special badges
-    if (node.isSeed) badges.push('🌱 Seed Node');
-    if (node.storage.committed > 1024 * 1024 * 1024 * 1024) badges.push('💾 Storage Giant');
+    if (node.isSeed) badges.push('Seed Node');
+    if (node.storage.committed > 1024 * 1024 * 1024 * 1024) badges.push('Over 1 TB');
 
     return badges;
   }
@@ -168,22 +164,11 @@ class ReputationService {
   generateLeaderboard(nodes: PNode[]): ReputationLeaderboard {
     const reputations = nodes.map(node => this.calculateReputation(node, nodes));
     
-    // Sort by credits first (primary), then by total score (secondary)
-    // This ensures nodes with more STOINC rewards rank higher
-    reputations.sort((a, b) => {
-      const nodeA = nodes.find(n => n.id === a.nodeId);
-      const nodeB = nodes.find(n => n.id === b.nodeId);
-      const creditsA = nodeA?.credits || 0;
-      const creditsB = nodeB?.credits || 0;
-      
-      // Primary sort: by credits (descending)
-      if (creditsB !== creditsA) {
-        return creditsB - creditsA;
-      }
-      
-      // Secondary sort: by reputation score (descending)
-      return b.totalScore - a.totalScore;
-    });
+    // Best score first. Credits decide between equal scores.
+    const credits = new Map(nodes.map(n => [n.id, n.credits ?? 0]));
+    reputations.sort((a, b) =>
+      b.totalScore - a.totalScore || credits.get(b.nodeId)! - credits.get(a.nodeId)!
+    );
     
     // Assign ranks
     reputations.forEach((rep, index) => {
@@ -200,29 +185,6 @@ class ReputationService {
   }
 
   /**
-   * Get reputation for a specific node
-   */
-  getNodeReputation(nodeId: string): ReputationScore | null {
-    return this.reputationCache.get(nodeId) || null;
-  }
-
-  /**
-   * Apply reputation decay for inactive nodes
-   */
-  applyDecay(nodeId: string): void {
-    const reputation = this.reputationCache.get(nodeId);
-    if (reputation) {
-      const daysSinceUpdate = (Date.now() - reputation.lastUpdated) / (1000 * 60 * 60 * 24);
-      if (daysSinceUpdate > 1) {
-        const decayFactor = Math.pow(this.DECAY_RATE, Math.floor(daysSinceUpdate));
-        reputation.totalScore = Math.round(reputation.totalScore * decayFactor);
-        reputation.tier = this.determineTier(reputation.totalScore);
-        reputation.trustLevel = this.determineTrustLevel(reputation.totalScore);
-      }
-    }
-  }
-
-  /**
    * Get tier color for UI
    */
   getTierColor(tier: ReputationScore['tier']): string {
@@ -232,19 +194,6 @@ class ReputationService {
       case 'silver': return 'from-gray-300 to-gray-500';
       case 'bronze': return 'from-orange-600 to-orange-800';
       default: return 'from-gray-400 to-gray-600';
-    }
-  }
-
-  /**
-   * Get tier icon
-   */
-  getTierIcon(tier: ReputationScore['tier']): string {
-    switch (tier) {
-      case 'platinum': return '💎';
-      case 'gold': return '🥇';
-      case 'silver': return '🥈';
-      case 'bronze': return '🥉';
-      default: return '⚪';
     }
   }
 }

@@ -39,8 +39,7 @@ export function HeroSection({ nodes, onSearch, onQuickFilter }: HeroSectionProps
             </h1>
             
             <p className="text-sm md:text-base text-muted-foreground max-w-2xl mx-auto">
-              Real-time analytics and insights for Xandeum storage provider nodes. 
-              Track performance, earnings, and network health.
+              See which storage nodes on the Xandeum network are up, how fast they answer and how full they are.
             </p>
           </div>
 
@@ -109,12 +108,14 @@ export function HeroSection({ nodes, onSearch, onQuickFilter }: HeroSectionProps
               <div className="text-xs text-muted-foreground mt-1">Online Now</div>
             </div>
             <div className="text-center p-3 bg-background/50 rounded-lg border">
-              <div className="text-2xl md:text-3xl font-bold text-blue-500">{avgHealth}%</div>
+              <div className="text-2xl md:text-3xl font-bold text-blue-500">{avgHealth}</div>
               <div className="text-xs text-muted-foreground mt-1">Avg Health</div>
             </div>
             <div className="text-center p-3 bg-background/50 rounded-lg border">
               <div className="text-2xl md:text-3xl font-bold text-purple-500">
-                {nodes.reduce((sum, n) => sum + (n.credits || 0), 0).toLocaleString()}
+                {nodes.some((n) => n.credits !== null)
+                  ? nodes.reduce((sum, n) => sum + (n.credits ?? 0), 0).toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 })
+                  : 'Unknown'}
               </div>
               <div className="text-xs text-muted-foreground mt-1">Total Credits</div>
             </div>

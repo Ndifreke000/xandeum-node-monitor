@@ -6,8 +6,9 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { TrendingUp, TrendingDown, Minus, Info } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { HealthScoreBreakdown, getScoreColor, getScoreBgColor } from '@/services/health-score';
+import { formatCredits, formatLatency } from '@/lib/format';
 import { Progress } from '@/components/ui/progress';
 
 interface HealthScoreBadgeProps {
@@ -23,9 +24,6 @@ export function HealthScoreBadge({ score, size = 'md', showBreakdown = false }: 
     lg: 'text-base px-4 py-1.5'
   };
 
-  const TrendIcon = score.trend === 'up' ? TrendingUp : score.trend === 'down' ? TrendingDown : Minus;
-  const trendColor = score.trend === 'up' ? 'text-green-500' : score.trend === 'down' ? 'text-red-500' : 'text-gray-500';
-
   const badge = (
     <Badge
       variant="outline"
@@ -33,7 +31,6 @@ export function HealthScoreBadge({ score, size = 'md', showBreakdown = false }: 
     >
       <span className={getScoreColor(score.overall)}>{score.overall}</span>
       <span className="text-muted-foreground text-[10px]">{score.grade}</span>
-      <TrendIcon className={`h-3 w-3 ${trendColor}`} />
     </Badge>
   );
 
@@ -74,7 +71,6 @@ export function HealthScoreBadge({ score, size = 'md', showBreakdown = false }: 
               <Badge variant="outline" className="text-lg font-bold">
                 {score.grade}
               </Badge>
-              <TrendIcon className={`h-5 w-5 ${trendColor}`} />
             </div>
           </div>
           <TooltipProvider>
@@ -115,13 +111,13 @@ export function HealthScoreBadge({ score, size = 'md', showBreakdown = false }: 
             label="Latency"
             score={score.components.latency.score}
             weight={score.components.latency.weight}
-            value={`${score.components.latency.value.toFixed(0)}ms`}
+            value={formatLatency(score.components.latency.value)}
           />
           <DetailedScoreRow
             label="Contribution"
             score={score.components.contribution.score}
             weight={score.components.contribution.weight}
-            value={`${score.components.contribution.value} credits`}
+            value={`${formatCredits(score.components.contribution.value)} credits`}
           />
         </div>
       </CardContent>
@@ -129,20 +125,20 @@ export function HealthScoreBadge({ score, size = 'md', showBreakdown = false }: 
   );
 }
 
-function ScoreRow({ label, score, weight }: { label: string; score: number; weight: number }) {
+function ScoreRow({ label, score, weight }: { label: string; score: number | null; weight: number }) {
   return (
     <div className="flex items-center justify-between">
       <span className="text-muted-foreground">
         {label} <span className="text-[10px]">({(weight * 100).toFixed(0)}%)</span>
       </span>
-      <span className={`font-mono font-semibold ${getScoreColor(score)}`}>
-        {score}
+      <span className={`font-mono font-semibold ${score === null ? '' : getScoreColor(score)}`}>
+        {score ?? 'Unknown'}
       </span>
     </div>
   );
 }
 
-function DetailedScoreRow({ label, score, weight, value }: { label: string; score: number; weight: number; value: string }) {
+function DetailedScoreRow({ label, score, weight, value }: { label: string; score: number | null; weight: number; value: string }) {
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-xs">
@@ -151,12 +147,12 @@ function DetailedScoreRow({ label, score, weight, value }: { label: string; scor
         </span>
         <div className="flex items-center gap-2">
           <span className="text-muted-foreground">{value}</span>
-          <span className={`font-mono font-bold ${getScoreColor(score)}`}>
-            {score}
+          <span className={`font-mono font-bold ${score === null ? '' : getScoreColor(score)}`}>
+            {score ?? '-'}
           </span>
         </div>
       </div>
-      <Progress value={score} className="h-1.5" />
+      <Progress value={score ?? 0} className="h-1.5" />
     </div>
   );
 }

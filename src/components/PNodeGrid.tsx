@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { PNode } from '@/types/pnode';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Wifi, WifiOff, Activity, Database, Trophy, Coins, ArrowUpDown, Filter } from 'lucide-react';
+import { Wifi, WifiOff, Activity, Database, Trophy, Coins, ArrowUpDown, Filter, Star } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,6 +14,8 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { formatBytes, formatCredits } from '@/lib/format';
+import { useBookmarks } from '@/hooks/useBookmarks';
 import { HealthScoreBadge } from '@/components/HealthScoreBadge';
 import { calculateHealthScore } from '@/services/health-score';
 
@@ -24,11 +26,12 @@ interface PNodeGridProps {
     selectedNodeId?: string;
 }
 
-type SortOption = 'rank' | 'credits' | 'storage' | 'health';
-type StatusFilter = 'all' | 'online' | 'unstable' | 'offline';
+type SortOption = 'filters' | 'rank' | 'credits' | 'storage' | 'health';
+type StatusFilter = 'all' | 'watched' | 'online' | 'unstable' | 'offline';
 
 export function PNodeGrid({ nodes, onSelectNode, onCompareNode, selectedNodeId }: PNodeGridProps) {
-    const [sortBy, setSortBy] = useState<SortOption>('rank');
+    const [sortBy, setSortBy] = useState<SortOption>('filters');
+    const { isWatched, toggle, watched } = useBookmarks();
     const [filterStatus, setFilterStatus] = useState<StatusFilter>('all');
 
     const getStatusIcon = (status: string) => {
@@ -40,31 +43,18 @@ export function PNodeGrid({ nodes, onSelectNode, onCompareNode, selectedNodeId }
         }
     };
 
-    const getHealthColor = (score: number) => {
-        if (score >= 90) return 'text-green-500';
-        if (score >= 70) return 'text-blue-500';
-        if (score >= 50) return 'text-yellow-500';
-        return 'text-red-500';
-    };
-
-    const formatBytes = (bytes: number) => {
-        if (bytes === 0) return '0 B';
-        const k = 1024;
-        const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-        const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-    };
-
     const processedNodes = useMemo(() => {
         let result = [...nodes];
 
         // Filter
-        if (filterStatus !== 'all') {
+        if (filterStatus === 'watched') {
+            result = result.filter(n => watched.has(n.id));
+        } else if (filterStatus !== 'all') {
             result = result.filter(n => n.status === filterStatus);
         }
 
-        // Sort
-        result.sort((a, b) => {
+        // "filters" keeps the order chosen in the filter panel
+        if (sortBy !== 'filters') result.sort((a, b) => {
             switch (sortBy) {
                 case 'rank':
                     return (a.rank || 999) - (b.rank || 999);
@@ -73,14 +63,14 @@ export function PNodeGrid({ nodes, onSelectNode, onCompareNode, selectedNodeId }
                 case 'storage':
                     return (b.storage?.committed || 0) - (a.storage?.committed || 0);
                 case 'health':
-                    return (b.health.total || 0) - (a.health.total || 0);
+                    return calculateHealthScore(b).overall - calculateHealthScore(a).overall;
                 default:
                     return 0;
             }
         });
 
         return result;
-    }, [nodes, sortBy, filterStatus]);
+    }, [nodes, sortBy, filterStatus, watched]);
 
     return (
         <div className="space-y-4">
@@ -90,15 +80,16 @@ export function PNodeGrid({ nodes, onSelectNode, onCompareNode, selectedNodeId }
                     <DropdownMenuTrigger asChild>
                         <Button variant="outline" size="sm" className="h-8 gap-2">
                             <ArrowUpDown className="w-3.5 h-3.5" />
-                            Sort by: {sortBy.charAt(0).toUpperCase() + sortBy.slice(1)}
+                            Sort by: {sortBy === 'filters' ? 'Filter panel' : sortBy.charAt(0).toUpperCase() + sortBy.slice(1)}
                         </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="start" className="w-48">
                         <DropdownMenuLabel>Sort Options</DropdownMenuLabel>
                         <DropdownMenuSeparator />
                         <DropdownMenuRadioGroup value={sortBy} onValueChange={(v) => setSortBy(v as SortOption)}>
+                            <DropdownMenuRadioItem value="filters">Same as filter panel</DropdownMenuRadioItem>
                             <DropdownMenuRadioItem value="rank">Rank</DropdownMenuRadioItem>
-                            <DropdownMenuRadioItem value="credits">Rewards</DropdownMenuRadioItem>
+                            <DropdownMenuRadioItem value="credits">Credits</DropdownMenuRadioItem>
                             <DropdownMenuRadioItem value="storage">Storage</DropdownMenuRadioItem>
                             <DropdownMenuRadioItem value="health">Health Score</DropdownMenuRadioItem>
                         </DropdownMenuRadioGroup>
@@ -117,6 +108,7 @@ export function PNodeGrid({ nodes, onSelectNode, onCompareNode, selectedNodeId }
                         <DropdownMenuSeparator />
                         <DropdownMenuRadioGroup value={filterStatus} onValueChange={(v) => setFilterStatus(v as StatusFilter)}>
                             <DropdownMenuRadioItem value="all">All Nodes</DropdownMenuRadioItem>
+                            <DropdownMenuRadioItem value="watched">Starred</DropdownMenuRadioItem>
                             <DropdownMenuRadioItem value="online">Online</DropdownMenuRadioItem>
                             <DropdownMenuRadioItem value="unstable">Unstable</DropdownMenuRadioItem>
                             <DropdownMenuRadioItem value="offline">Offline</DropdownMenuRadioItem>
@@ -139,9 +131,9 @@ export function PNodeGrid({ nodes, onSelectNode, onCompareNode, selectedNodeId }
                     >
                         <CardContent className="p-5 space-y-4">
                             {/* Header: IP & Rank */}
-                            <div className="flex justify-between items-start">
-                                <div>
-                                    <div className="flex items-center gap-2 mb-1">
+                            <div className="flex justify-between items-start gap-2">
+                                <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1">
                                         <span className="font-mono text-sm font-medium text-foreground/90 truncate max-w-[180px]" title={node.ip}>
                                             {node.ip !== 'unknown' ? node.ip : node.id.slice(0, 12) + '...'}
                                         </span>
@@ -151,10 +143,23 @@ export function PNodeGrid({ nodes, onSelectNode, onCompareNode, selectedNodeId }
                                         </Badge>
                                     </div>
                                     <div className="text-xs text-muted-foreground font-mono">
-                                        Version: <span className="text-foreground/80">{node.version?.split('-')[0] || '0.0.0'}</span>
+                                        Version: <span className="text-foreground/80">{node.version?.split('-')[0] || 'Unknown'}</span>
                                     </div>
                                 </div>
-                                <div className="flex flex-col items-end">
+                                <div className="flex items-center gap-1 flex-shrink-0">
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-7 w-7"
+                                        aria-label={isWatched(node.id) ? `Unstar ${node.ip}` : `Star ${node.ip}`}
+                                        aria-pressed={isWatched(node.id)}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            toggle(node.id);
+                                        }}
+                                    >
+                                        <Star className={`w-4 h-4 ${isWatched(node.id) ? 'fill-yellow-500 text-yellow-500' : 'text-muted-foreground'}`} />
+                                    </Button>
                                     <Badge variant="secondary" className="font-mono text-xs bg-primary/10 text-primary hover:bg-primary/20">
                                         <Trophy className="w-3 h-3 mr-1" />
                                         #{node.rank || '-'}
@@ -165,10 +170,10 @@ export function PNodeGrid({ nodes, onSelectNode, onCompareNode, selectedNodeId }
                             {/* Metrics Grid */}
                             <div className="grid grid-cols-2 gap-4 py-2 border-t border-border/40 border-b">
                                 <div>
-                                    <span className="text-[10px] uppercase text-muted-foreground font-semibold tracking-wider">Network Rewards</span>
+                                    <span className="text-[10px] uppercase text-muted-foreground font-semibold tracking-wider">Credits</span>
                                     <div className="flex items-center gap-1.5 mt-0.5">
                                         <Coins className="w-3.5 h-3.5 text-yellow-500" />
-                                        <span className="text-sm font-bold font-mono">{node.credits?.toLocaleString() || 0}</span>
+                                        <span className="text-sm font-bold font-mono">{formatCredits(node.credits)}</span>
                                     </div>
                                 </div>
                                 <div>

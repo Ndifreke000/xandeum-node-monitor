@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { formatCredits } from '@/lib/format';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -36,12 +37,11 @@ export function ReputationLeaderboard({ nodes }: ReputationLeaderboardProps) {
   };
 
   const getTierBadge = (reputation: ReputationScore) => {
-    const icon = reputationService.getTierIcon(reputation.tier);
     const gradient = reputationService.getTierColor(reputation.tier);
     
     return (
       <Badge className={`bg-gradient-to-r ${gradient} text-white border-0`}>
-        {icon} {reputation.tier.toUpperCase()}
+        {reputation.tier.toUpperCase()}
       </Badge>
     );
   };
@@ -107,7 +107,7 @@ export function ReputationLeaderboard({ nodes }: ReputationLeaderboardProps) {
             <div className="space-y-3">
               {leaderboard?.topNodes.map((reputation) => {
                 const node = nodes.find(n => n.id === reputation.nodeId);
-                const credits = node?.credits || 0;
+                const credits = formatCredits(node?.credits ?? null);
                 const ipAddress = node?.ip || 'Unknown';
                 
                 return (
@@ -136,7 +136,7 @@ export function ReputationLeaderboard({ nodes }: ReputationLeaderboardProps) {
                         {/* Credits Display */}
                         <div className="mb-2">
                           <Badge variant="outline" className="text-xs">
-                            💰 STOINC Rewards: {credits.toLocaleString()}
+                            Credits: {credits}
                           </Badge>
                         </div>
                         
@@ -169,7 +169,7 @@ export function ReputationLeaderboard({ nodes }: ReputationLeaderboardProps) {
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-muted-foreground">Uptime</span>
-                        <span className="font-medium">{reputation.components.uptime}/30</span>
+                        <span className="font-medium">{reputation.components.uptime.toFixed(0)}/30</span>
                       </div>
                       <Progress value={(reputation.components.uptime / 30) * 100} className="h-1.5" />
                     </div>

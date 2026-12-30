@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Progress } from '@/components/ui/progress';
 import { 
   AlertTriangle, 
   AlertCircle, 
@@ -38,9 +37,6 @@ export function AnomalyDetectionDashboard({ nodes }: AnomalyDetectionDashboardPr
     };
 
     detectAnomalies();
-    const interval = setInterval(detectAnomalies, 30000); // Update every 30s
-    
-    return () => clearInterval(interval);
   }, [nodes]);
 
   const getSeverityColor = (severity: Anomaly['severity']) => {
@@ -159,7 +155,7 @@ export function AnomalyDetectionDashboard({ nodes }: AnomalyDetectionDashboardPr
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 mb-1">
                             <span className="font-mono text-xs md:text-sm truncate">
-                              {anomaly.nodeId.substring(0, 12)}...
+                              {nodes.find(n => n.id === anomaly.nodeId)?.ip ?? anomaly.nodeId}
                             </span>
                             <Badge className={`${getSeverityColor(anomaly.severity)} flex items-center gap-1 text-xs`}>
                               {getSeverityIcon(anomaly.severity)}
@@ -177,16 +173,8 @@ export function AnomalyDetectionDashboard({ nodes }: AnomalyDetectionDashboardPr
                       </div>
                     </div>
 
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-muted-foreground">Deviation from baseline</span>
-                        <span className="font-medium">{anomaly.metrics.deviation.toFixed(1)}%</span>
-                      </div>
-                      <Progress value={Math.min(100, anomaly.metrics.deviation)} className="h-1.5" />
-                    </div>
-
                     <div className="pt-2 border-t">
-                      <div className="text-xs font-medium mb-1">💡 Recommendation:</div>
+                      <div className="text-xs font-medium mb-1">Recommendation:</div>
                       <p className="text-xs text-muted-foreground break-words">{anomaly.recommendation}</p>
                     </div>
 

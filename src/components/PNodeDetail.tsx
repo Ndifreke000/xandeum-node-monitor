@@ -1,21 +1,20 @@
-import { useState } from 'react';
 import { PNode } from '@/types/pnode';
 import { CopyButton } from './CopyButton';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { X, Trophy, Coins, Database, Eye, EyeOff, Activity, Clock, Server, Info, ShieldCheck, Zap, Star, Award, TrendingUp } from 'lucide-react';
+import { X, Trophy, Coins, Database, Eye, EyeOff, Activity, Clock, Server, ShieldCheck, Zap, Star, Award } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { SignalsList } from './SignalsList';
-import { AvailabilityTimeline } from './AvailabilityTimeline';
 import { LatencyChart } from './LatencyChart';
-import { AvailabilityDataPoint, LatencyDataPoint } from '@/types/pnode';
-import { RewardForecast } from './RewardForecast';
 import { SLAReportCard } from './SLAReportCard';
-import { UptimeHeatmap } from './UptimeHeatmap';
-import { Bell, Mail, Webhook, Check } from 'lucide-react';
-import { useToast } from '@/hooks/use-toast';
+import { CheckHistory } from './CheckHistory';
+import { Link } from 'react-router-dom';
+import { useNodeHistory } from '@/hooks/useNetwork';
+import { useBookmarks } from '@/hooks/useBookmarks';
+import { assessRisk } from '@/services/maintenance-risk';
+import { formatBytes, formatCredits, formatLatency } from '@/lib/format';
 
 interface PNodeDetailProps {
   node: PNode;
@@ -23,39 +22,8 @@ interface PNodeDetailProps {
 }
 
 export function PNodeDetail({ node, onClose }: PNodeDetailProps) {
-  const { toast } = useToast();
-  const [isAlertingOpen, setIsAlertingOpen] = useState(false);
-  const [alertType, setAlertType] = useState<'email' | 'webhook'>('email');
-  const [alertValue, setAlertValue] = useState('');
-  const [isAlertSet, setIsAlertSet] = useState(false);
-
-  const handleSetAlert = () => {
-    setIsAlertSet(true);
-    toast({
-      title: "Alert Configured",
-      description: `Monitoring ${node.ip} for downtime via ${alertType}.`,
-    });
-
-    // Simulate a test alert after 2 seconds
-    setTimeout(() => {
-      toast({
-        title: "🚨 Alert Triggered (Test)",
-        description: `CRITICAL: Node ${node.ip} latency spike detected (942ms).`,
-        variant: "destructive",
-      });
-    }, 2000);
-  };
-  const formatBytes = (bytes: number) => {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  };
-
-  // History data should come from the parent or a hook, not generated here
-  const availabilityData: AvailabilityDataPoint[] = [];
-  const latencyData: LatencyDataPoint[] = [];
+  const { data: checks = [] } = useNodeHistory(node.id);
+  const { isWatched, toggle } = useBookmarks();
 
   // Node Badges Logic
   const badges = [
@@ -64,39 +32,40 @@ export function PNodeDetail({ node, onClose }: PNodeDetailProps) {
       label: 'Uptime King',
       icon: <ShieldCheck className="h-3 w-3" />,
       active: node.metrics.uptime > 99.9,
-      description: 'Maintains >99.9% uptime consistency.'
+      description: 'No restart in the last 7 days.'
     },
     {
       id: 'latency',
       label: 'Latency Legend',
       icon: <Zap className="h-3 w-3" />,
-      active: node.metrics.latency < 100,
-      description: 'Ultra-fast response times (<100ms).'
+      active: node.metrics.latency !== null && node.metrics.latency < 100,
+      description: 'Answers in under 100ms.'
     },
     {
       id: 'storage',
       label: 'Storage Giant',
       icon: <Database className="h-3 w-3" />,
       active: node.storage.committed > 100 * 1024 ** 3,
-      description: 'Contributing >100GB of committed storage.'
+      description: 'Commits more than 100GB of storage.'
     },
     {
       id: 'elite',
       label: 'Top 10 Elite',
       icon: <Trophy className="h-3 w-3" />,
-      active: (node.rank || 999) <= 10,
-      description: 'Ranked among the top 10 nodes in the network.'
+      active: node.credits !== null && node.rank <= 10,
+      description: 'One of the 10 nodes with the most credits.'
     },
   ].filter(b => b.active);
 
   const getPerformanceVerdict = () => {
-    if (node.health.total > 90) return { label: 'EXCEPTIONAL', color: 'text-emerald-400', bg: 'bg-emerald-500/10' };
-    if (node.health.total > 75) return { label: 'STRONG', color: 'text-blue-400', bg: 'bg-blue-500/10' };
-    if (node.health.total > 50) return { label: 'STABLE', color: 'text-amber-400', bg: 'bg-amber-500/10' };
-    return { label: 'DEGRADED', color: 'text-rose-400', bg: 'bg-rose-500/10' };
+    if (node.health.total > 90) return { label: 'VERY GOOD', color: 'text-emerald-400', bg: 'bg-emerald-500/10' };
+    if (node.health.total > 75) return { label: 'GOOD', color: 'text-blue-400', bg: 'bg-blue-500/10' };
+    if (node.health.total > 50) return { label: 'FAIR', color: 'text-amber-400', bg: 'bg-amber-500/10' };
+    return { label: 'POOR', color: 'text-rose-400', bg: 'bg-rose-500/10' };
   };
 
   const verdict = getPerformanceVerdict();
+  const risk = assessRisk(node);
 
   return (
     <div className="h-full flex flex-col bg-card border-l border-border">
@@ -109,7 +78,7 @@ export function PNodeDetail({ node, onClose }: PNodeDetailProps) {
             <h2 className="font-bold text-lg tracking-tight">Node Inspector</h2>
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest">
-                v{node.version?.split('-')[0] || '0.0.0'}
+                {node.version ? `v${node.version.split('-')[0]}` : 'version unknown'}
               </span>
               {node.isSeed && (
                 <Badge variant="secondary" className="text-[8px] h-3.5 px-1 bg-blue-500/10 text-blue-400 border-blue-500/20">SEED</Badge>
@@ -117,9 +86,21 @@ export function PNodeDetail({ node, onClose }: PNodeDetailProps) {
             </div>
           </div>
         </div>
-        <Button variant="ghost" size="sm" onClick={onClose} className="h-8 w-8 p-0 hover:bg-white/10 rounded-full">
-          <X className="h-4 w-4" />
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="gap-2"
+            aria-pressed={isWatched(node.id)}
+            onClick={() => toggle(node.id)}
+          >
+            <Star className={cn('h-4 w-4', isWatched(node.id) && 'fill-yellow-500 text-yellow-500')} />
+            {isWatched(node.id) ? 'Starred' : 'Star for alerts'}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close" className="h-8 w-8 p-0 hover:bg-white/10 rounded-full">
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-6">
@@ -139,7 +120,7 @@ export function PNodeDetail({ node, onClose }: PNodeDetailProps) {
               </div>
               <div className="text-right">
                 <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Health Score</span>
-                <div className="text-3xl font-black tracking-tighter text-white">
+                <div className="text-3xl font-black tracking-tighter">
                   {node.health.total}<span className="text-sm text-muted-foreground">/100</span>
                 </div>
               </div>
@@ -204,7 +185,7 @@ export function PNodeDetail({ node, onClose }: PNodeDetailProps) {
               <Zap className="w-4 h-4 text-blue-400" />
             </div>
             <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Latency</span>
-            <span className="font-mono font-bold text-lg">{node.metrics.latency}ms</span>
+            <span className="font-mono font-bold text-lg">{formatLatency(node.metrics.latency)}</span>
           </Card>
           <Card className="p-4 bg-white/5 border-white/10 backdrop-blur-md flex flex-col items-center group hover:bg-white/10 transition-all duration-300 hover:-translate-y-1">
             <div className="p-2 bg-emerald-500/10 rounded-lg mb-2 group-hover:scale-110 transition-transform">
@@ -228,7 +209,7 @@ export function PNodeDetail({ node, onClose }: PNodeDetailProps) {
         <div className="space-y-3">
           <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
             <Trophy className="w-3 h-3" />
-            Network Rewards
+            Credits
           </div>
           <div className="grid grid-cols-2 gap-4">
             <Card className="p-5 bg-white/5 border-white/10 backdrop-blur-md relative overflow-hidden group hover:bg-white/10 transition-colors">
@@ -246,16 +227,15 @@ export function PNodeDetail({ node, onClose }: PNodeDetailProps) {
               </div>
               <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground block mb-1">STOINC Credits</span>
               <div className="text-2xl font-black tracking-tighter flex items-center gap-2">
-                {node.credits?.toLocaleString() || 0}
+                {formatCredits(node.credits)}
               </div>
             </Card>
           </div>
         </div>
 
-        {/* Economic Analysis & SLA Verification */}
+        {/* Uptime and latency targets */}
         <div className="space-y-6">
-          <RewardForecast node={node} />
-          <SLAReportCard node={node} />
+          <SLAReportCard node={node} checks={checks} />
         </div>
 
         {/* Storage Metrics */}
@@ -276,12 +256,12 @@ export function PNodeDetail({ node, onClose }: PNodeDetailProps) {
             <div className="space-y-2">
               <div className="flex justify-between text-[10px] font-bold uppercase tracking-widest">
                 <span className="text-muted-foreground">Utilization</span>
-                <span className="text-primary">{(node.storage.usagePercent * 100).toFixed(4)}%</span>
+                <span className="text-primary">{node.storage.usagePercent.toFixed(node.storage.usagePercent < 1 ? 3 : 1)}%</span>
               </div>
               <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-blue-500 to-purple-500 transition-all duration-1000 ease-out"
-                  style={{ width: `${Math.min(100, node.storage.usagePercent * 100)}%` }}
+                  style={{ width: `${Math.min(100, node.storage.usagePercent)}%` }}
                 />
               </div>
             </div>
@@ -298,8 +278,8 @@ export function PNodeDetail({ node, onClose }: PNodeDetailProps) {
 
             <span className="text-muted-foreground">RPC Endpoint</span>
             <div className="flex items-center justify-end gap-2 group">
-              <span className="font-mono truncate max-w-[150px]">http://{node.ip}:6000</span>
-              <CopyButton text={`http://${node.ip}:6000`} />
+              <span className="font-mono truncate max-w-[150px]">http://{node.ip.split(':')[0]}:6000</span>
+              <CopyButton text={`http://${node.ip.split(':')[0]}:6000`} />
             </div>
 
             <span className="text-muted-foreground">Public Key</span>
@@ -313,104 +293,26 @@ export function PNodeDetail({ node, onClose }: PNodeDetailProps) {
         {/* Monitoring Signals */}
         <section className="space-y-3 pt-4 border-t border-border">
           <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wide">
-            Monitoring Signals
+            Warning Signs
           </h3>
-          <SignalsList signals={node.signals} />
+          <SignalsList risk={risk} />
         </section>
 
-        {/* Availability Analysis */}
+        {/* Recorded checks */}
         <section className="space-y-3 pt-4 border-t border-border">
-          <UptimeHeatmap />
+          <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wide">Recent Checks</h3>
+          <CheckHistory checks={checks} />
         </section>
 
-        {/* Alerting Simulation */}
         <section className="space-y-3 pt-4 border-t border-border">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-              <Bell className="w-3 h-3" />
-              Node Monitoring Alerts
-            </div>
-            {isAlertSet && (
-              <Badge variant="outline" className="text-[8px] bg-emerald-500/10 text-emerald-500 border-emerald-500/20">
-                ACTIVE
-              </Badge>
-            )}
-          </div>
-
-          <Card className="p-4 bg-white/5 border-white/10 backdrop-blur-md space-y-4">
-            {!isAlertSet ? (
-              <>
-                <div className="flex gap-2">
-                  <Button
-                    variant={alertType === 'email' ? 'default' : 'outline'}
-                    size="sm"
-                    className="flex-1 h-8 text-[10px] gap-1.5"
-                    onClick={() => setAlertType('email')}
-                  >
-                    <Mail className="h-3 w-3" /> EMAIL
-                  </Button>
-                  <Button
-                    variant={alertType === 'webhook' ? 'default' : 'outline'}
-                    size="sm"
-                    className="flex-1 h-8 text-[10px] gap-1.5"
-                    onClick={() => setAlertType('webhook')}
-                  >
-                    <Webhook className="h-3 w-3" /> WEBHOOK
-                  </Button>
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder={alertType === 'email' ? "Enter email address..." : "Enter webhook URL..."}
-                    className="flex-1 bg-black/40 border border-white/10 rounded-md px-3 text-[11px] font-mono focus:outline-none focus:ring-1 focus:ring-primary"
-                    value={alertValue}
-                    onChange={(e) => setAlertValue(e.target.value)}
-                  />
-                  <Button
-                    size="sm"
-                    className="h-8 px-4 text-[10px]"
-                    onClick={handleSetAlert}
-                    disabled={!alertValue}
-                  >
-                    SET ALERT
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-emerald-500/10 rounded-full">
-                    <Check className="h-4 w-4 text-emerald-500" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold">Alerts Active</div>
-                    <div className="text-[10px] text-muted-foreground truncate max-w-[200px]">{alertValue}</div>
-                  </div>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 text-[10px] text-rose-400 hover:text-rose-500 hover:bg-rose-500/10"
-                  onClick={() => {
-                    setIsAlertSet(false);
-                    setAlertValue('');
-                  }}
-                >
-                  DISABLE
-                </Button>
-              </div>
-            )}
-          </Card>
+          <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wide">Latency</h3>
+          <LatencyChart checks={checks} />
         </section>
 
-        {/* Performance Analysis */}
-        <section className="space-y-3">
-          <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wide">
-            Latency (24 Hours)
-          </h3>
-          <div className="metric-card">
-            <LatencyChart data={latencyData} />
-          </div>
+        <section className="pt-4 border-t border-border">
+          <Button asChild variant="outline" className="w-full">
+            <Link to={`/nodes/inspector?node=${encodeURIComponent(node.id)}`}>Open in the inspector</Link>
+          </Button>
         </section>
       </div>
     </div>

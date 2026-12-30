@@ -1,15 +1,14 @@
-import { PNode } from '@/types/pnode';
+import type { PNode, PNodeHealthScore, PNodeStatus } from '@/types/pnode';
 
 export interface HealthScoreBreakdown {
   overall: number;
   grade: string;
-  trend: 'up' | 'down' | 'stable';
   components: {
     uptime: { score: number; weight: number; value: number };
     health: { score: number; weight: number; value: number };
     storage: { score: number; weight: number; value: number };
-    latency: { score: number; weight: number; value: number };
-    contribution: { score: number; weight: number; value: number };
+    latency: { score: number | null; weight: number; value: number | null };
+    contribution: { score: number | null; weight: number; value: number | null };
   };
 }
 
@@ -30,15 +29,42 @@ const DEFAULT_WEIGHTS: HealthScoreWeights = {
 };
 
 /**
- * Calculate composite health score for a node
- * Similar to StakeWiz's Wiz Score but tailored for pNodes
+ * Basic health of one node: how long it has been up (40%), whether it was seen
+ * recently (35%) and how fast it answers (25%). When the latency is unknown,
+ * the other two parts share its weight instead of counting it as a zero.
+ */
+export function calculateNodeHealth(
+  status: PNodeStatus,
+  uptime: number,
+  latency: number | null
+): PNodeHealthScore {
+  const availability = Math.min(100, Math.max(0, uptime));
+  const stability = status === 'online' ? 100 : status === 'unstable' ? 50 : 0;
+  // 0ms scores 100 and 1000ms or more scores 0
+  const responsiveness = latency === null ? null : Math.max(0, 100 - latency / 10);
+
+  const total = responsiveness === null
+    ? (availability * 0.4 + stability * 0.35) / 0.75
+    : availability * 0.4 + stability * 0.35 + responsiveness * 0.25;
+
+  return {
+    total: Math.round(total),
+    availability: Math.round(availability),
+    stability,
+    responsiveness: responsiveness === null ? null : Math.round(responsiveness)
+  };
+}
+
+/**
+ * Composite score from 0 to 100 with a letter grade. An unknown latency or
+ * credit count is left out and the other weights are scaled up to fill the gap.
  */
 export function calculateHealthScore(
   node: PNode,
   weights: HealthScoreWeights = DEFAULT_WEIGHTS
 ): HealthScoreBreakdown {
   // 1. Uptime Score (0-100)
-  const uptimeValue = node.uptime || 0;
+  const uptimeValue = node.metrics.uptime;
   const uptimeScore = Math.min(100, uptimeValue);
 
   // 2. Health Score (0-100)
@@ -49,64 +75,49 @@ export function calculateHealthScore(
   const storageUsed = node.storage?.used || 0;
   const storageCommitted = node.storage?.committed || 1;
   const storageUtilization = (storageUsed / storageCommitted) * 100;
-  // Optimal utilization is 60-80%, penalize too low or too high
+  // 40-90% full scores 100. Emptier or fuller nodes score less.
   let storageScore = 100;
   if (storageUtilization < 40) {
     storageScore = 50 + (storageUtilization / 40) * 50; // Underutilized
   } else if (storageUtilization > 90) {
-    storageScore = 100 - ((storageUtilization - 90) / 10) * 50; // Overutilized
+    storageScore = Math.max(0, 100 - ((storageUtilization - 90) / 10) * 50); // Overutilized
   }
 
   // 4. Latency Performance Score (0-100)
-  const latencyValue = node.latency || 0;
-  let latencyScore = 100;
-  if (latencyValue > 0) {
-    // <50ms = 100, 50-100ms = 90-100, 100-200ms = 70-90, >200ms = <70
-    if (latencyValue <= 50) {
-      latencyScore = 100;
-    } else if (latencyValue <= 100) {
-      latencyScore = 90 + ((100 - latencyValue) / 50) * 10;
-    } else if (latencyValue <= 200) {
-      latencyScore = 70 + ((200 - latencyValue) / 100) * 20;
-    } else {
-      latencyScore = Math.max(0, 70 - ((latencyValue - 200) / 100) * 10);
-    }
-  }
+  const latencyValue = node.metrics.latency;
+  const latencyScore = latencyValue === null ? null : scoreLatency(latencyValue);
 
   // 5. Network Contribution Score (0-100)
   // Based on credits earned and storage provided
-  const credits = node.credits || 0;
+  const credits = node.credits;
   const storageGB = (storageCommitted / (1024 * 1024 * 1024)) || 0;
   // Normalize: 100+ credits = 50 points, 100+ GB = 50 points
-  const creditScore = Math.min(50, (credits / 100) * 50);
+  const creditScore = credits === null ? null : Math.min(50, (credits / 100) * 50);
   const storageContribution = Math.min(50, (storageGB / 100) * 50);
-  const contributionScore = creditScore + storageContribution;
+  const contributionScore = creditScore === null ? null : creditScore + storageContribution;
 
-  // Calculate weighted overall score
-  const overall = Math.round(
-    uptimeScore * weights.uptime +
-    healthScore * weights.health +
-    storageScore * weights.storage +
-    latencyScore * weights.latency +
-    contributionScore * weights.contribution
-  );
-
-  // Determine grade
+  // Weighted average over the parts that are known
+  const parts: Array<[number | null, number]> = [
+    [uptimeScore, weights.uptime],
+    [healthScore, weights.health],
+    [storageScore, weights.storage],
+    [latencyScore, weights.latency],
+    [contributionScore, weights.contribution]
+  ];
+  const known = parts.filter((part): part is [number, number] => part[0] !== null);
+  const totalWeight = known.reduce((sum, [, weight]) => sum + weight, 0);
+  const overall = Math.round(known.reduce((sum, [score, weight]) => sum + score * weight, 0) / totalWeight);
   const grade = getGrade(overall);
-
-  // Determine trend (simplified - in production would use historical data)
-  const trend = determineTrend(node);
 
   return {
     overall,
     grade,
-    trend,
     components: {
       uptime: { score: Math.round(uptimeScore), weight: weights.uptime, value: uptimeValue },
       health: { score: Math.round(healthScore), weight: weights.health, value: healthValue },
       storage: { score: Math.round(storageScore), weight: weights.storage, value: storageUtilization },
-      latency: { score: Math.round(latencyScore), weight: weights.latency, value: latencyValue },
-      contribution: { score: Math.round(contributionScore), weight: weights.contribution, value: credits }
+      latency: { score: latencyScore === null ? null : Math.round(latencyScore), weight: weights.latency, value: latencyValue },
+      contribution: { score: contributionScore === null ? null : Math.round(contributionScore), weight: weights.contribution, value: credits }
     }
   };
 }
@@ -125,16 +136,12 @@ function getGrade(score: number): string {
   return 'F';
 }
 
-function determineTrend(node: PNode): 'up' | 'down' | 'stable' {
-  // Simplified trend detection based on current status
-  // In production, would compare with historical data
-  if (node.status === 'online' && (node.health?.total || 0) > 80) {
-    return 'up';
-  }
-  if (node.status === 'offline' || (node.health?.total || 0) < 50) {
-    return 'down';
-  }
-  return 'stable';
+function scoreLatency(ms: number): number {
+  // <50ms = 100, 50-100ms = 90-100, 100-200ms = 70-90, >200ms = <70
+  if (ms <= 50) return 100;
+  if (ms <= 100) return 90 + ((100 - ms) / 50) * 10;
+  if (ms <= 200) return 70 + ((200 - ms) / 100) * 20;
+  return Math.max(0, 70 - ((ms - 200) / 100) * 10);
 }
 
 export function getScoreColor(score: number): string {
@@ -151,34 +158,4 @@ export function getScoreBgColor(score: number): string {
   if (score >= 70) return 'bg-yellow-500/10 border-yellow-500/20';
   if (score >= 60) return 'bg-orange-500/10 border-orange-500/20';
   return 'bg-red-500/10 border-red-500/20';
-}
-
-/**
- * Calculate network-wide health score statistics
- */
-export function calculateNetworkHealthStats(nodes: PNode[]) {
-  if (nodes.length === 0) {
-    return {
-      average: 0,
-      median: 0,
-      p95: 0,
-      distribution: { excellent: 0, good: 0, fair: 0, poor: 0 }
-    };
-  }
-
-  const scores = nodes.map(node => calculateHealthScore(node).overall).sort((a, b) => a - b);
-  
-  const average = Math.round(scores.reduce((sum, s) => sum + s, 0) / scores.length);
-  const median = scores[Math.floor(scores.length / 2)];
-  const p95Index = Math.floor(scores.length * 0.95);
-  const p95 = scores[p95Index];
-
-  const distribution = {
-    excellent: scores.filter(s => s >= 90).length,
-    good: scores.filter(s => s >= 70 && s < 90).length,
-    fair: scores.filter(s => s >= 50 && s < 70).length,
-    poor: scores.filter(s => s < 50).length
-  };
-
-  return { average, median, p95, distribution };
 }

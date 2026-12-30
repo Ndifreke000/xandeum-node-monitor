@@ -1,97 +1,62 @@
-import { PNode } from '@/types/pnode';
 import { Card } from '@/components/ui/card';
-import { ShieldCheck, CheckCircle2, AlertCircle, Clock, Zap } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
+import { AlertCircle, CheckCircle2, ShieldCheck } from 'lucide-react';
+import type { NodeCheck, PNode } from '@/types/pnode';
+import { calculateSLA, SLA_TARGETS } from '@/services/sla';
+import { formatLatency } from '@/lib/format';
 
-interface SLAReportCardProps {
-    node: PNode;
-}
+const LABELS = {
+  met: ['Targets met', 'border-emerald-500 text-emerald-600 dark:text-emerald-400'],
+  warning: ['Warning', 'border-amber-500 text-amber-600 dark:text-amber-400'],
+  breached: ['Breached', 'border-rose-500 text-rose-600 dark:text-rose-400'],
+} as const;
 
-export function SLAReportCard({ node }: SLAReportCardProps) {
-    const uptime = node.metrics.uptime;
-    const latency = node.metrics.latency;
+/** One node against the uptime and latency targets. */
+export function SLAReportCard({ node, checks }: { node: PNode; checks: NodeCheck[] }) {
+  const sla = calculateSLA(node, checks);
+  const [label, color] = LABELS[sla.status];
 
-    // SLA Thresholds
-    const isUptimeCompliant = uptime >= 99.9;
-    const isLatencyCompliant = latency <= 200;
+  return (
+    <Card className="p-4 md:p-6 space-y-5">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold flex items-center gap-2">
+          <ShieldCheck className="h-5 w-5 text-emerald-500" />
+          Uptime and Latency Targets
+        </h2>
+        <Badge variant="outline" className={color}>{label}</Badge>
+      </div>
 
-    const complianceScore = (isUptimeCompliant ? 50 : (uptime / 100) * 50) + (isLatencyCompliant ? 50 : Math.max(0, 50 - (latency / 20)));
+      <div className="space-y-2">
+        <div className="flex justify-between text-sm">
+          <span>Uptime</span>
+          <span className="font-mono">{sla.uptime.toFixed(1)}% <span className="text-muted-foreground">/ {SLA_TARGETS.uptime}%</span></span>
+        </div>
+        <Progress value={sla.uptime} className="h-2" />
+        <p className="text-xs text-muted-foreground">
+          {sla.uptimeBasis === 'checks'
+            ? `Share of the last ${sla.checkCount} checks the node was online.`
+            : 'Time since the last restart, as a share of 7 days.'}
+        </p>
+      </div>
 
-    return (
-        <Card className="p-6 border-border/50 shadow-lg bg-card">
-            <div className="flex items-center justify-between mb-6">
-                <div>
-                    <h2 className="text-lg font-semibold flex items-center gap-2">
-                        <ShieldCheck className="h-5 w-5 text-emerald-500" />
-                        SLA Compliance Report
-                    </h2>
-                    <p className="text-sm text-muted-foreground">
-                        Verification against network reliability guarantees
-                    </p>
-                </div>
-                <div className={`px-3 py-1 rounded-full text-xs font-bold border ${complianceScore > 90 ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' : 'bg-amber-500/10 text-amber-500 border-amber-500/20'}`}>
-                    {complianceScore > 90 ? 'ELITE' : 'STANDARD'}
-                </div>
-            </div>
+      <div className="flex justify-between text-sm">
+        <span>Latency</span>
+        <span className="font-mono">{formatLatency(sla.latency)} <span className="text-muted-foreground">/ {SLA_TARGETS.latency}ms</span></span>
+      </div>
 
-            <div className="space-y-6">
-                {/* Uptime Compliance */}
-                <div className="space-y-2">
-                    <div className="flex justify-between items-center text-sm">
-                        <div className="flex items-center gap-2">
-                            <Clock className="h-4 w-4 text-muted-foreground" />
-                            <span>Uptime Consistency (Target: 99.9%)</span>
-                        </div>
-                        <span className={`font-mono font-bold ${isUptimeCompliant ? 'text-emerald-500' : 'text-amber-500'}`}>
-                            {uptime.toFixed(2)}%
-                        </span>
-                    </div>
-                    <Progress value={uptime} className="h-1.5" />
-                </div>
-
-                {/* Latency Compliance */}
-                <div className="space-y-2">
-                    <div className="flex justify-between items-center text-sm">
-                        <div className="flex items-center gap-2">
-                            <Zap className="h-4 w-4 text-muted-foreground" />
-                            <span>Latency SLA (Target: &lt;200ms)</span>
-                        </div>
-                        <span className={`font-mono font-bold ${isLatencyCompliant ? 'text-emerald-500' : 'text-rose-500'}`}>
-                            {latency}ms
-                        </span>
-                    </div>
-                    <Progress value={Math.max(0, 100 - (latency / 5))} className="h-1.5" />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 pt-4 border-t border-border/50">
-                    <div className="flex items-start gap-2">
-                        {isUptimeCompliant ? (
-                            <CheckCircle2 className="h-4 w-4 text-emerald-500 mt-0.5" />
-                        ) : (
-                            <AlertCircle className="h-4 w-4 text-amber-500 mt-0.5" />
-                        )}
-                        <div>
-                            <div className="text-xs font-bold">Uptime SLA</div>
-                            <div className="text-[10px] text-muted-foreground">
-                                {isUptimeCompliant ? 'Fully Compliant' : 'Below Target'}
-                            </div>
-                        </div>
-                    </div>
-                    <div className="flex items-start gap-2">
-                        {isLatencyCompliant ? (
-                            <CheckCircle2 className="h-4 w-4 text-emerald-500 mt-0.5" />
-                        ) : (
-                            <AlertCircle className="h-4 w-4 text-rose-500 mt-0.5" />
-                        )}
-                        <div>
-                            <div className="text-xs font-bold">Latency SLA</div>
-                            <div className="text-[10px] text-muted-foreground">
-                                {isLatencyCompliant ? 'Fully Compliant' : 'Non-Compliant'}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </Card>
-    );
+      <ul className="space-y-1.5 text-sm pt-4 border-t">
+        {sla.violations.length === 0 ? (
+          <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" />No target is missed</li>
+        ) : (
+          sla.violations.map((v) => (
+            <li key={v.type} className="flex items-start gap-2">
+              <AlertCircle className={`h-4 w-4 mt-0.5 flex-shrink-0 ${v.severity === 'critical' ? 'text-rose-500' : 'text-amber-500'}`} />
+              {v.description}
+            </li>
+          ))
+        )}
+      </ul>
+    </Card>
+  );
 }

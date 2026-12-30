@@ -1,15 +1,10 @@
 import { PNode } from '@/types/pnode';
-import jsPDF from 'jspdf';
+import { averageKnown, formatBytes, formatCredits } from '@/lib/format';
 
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-}
+// Files made from sample data say so in their name
+const fileName = (name: string, isSample: boolean) => (isSample ? `SAMPLE-${name}` : name);
 
-export function exportToCSV(nodes: PNode[], filename: string = 'pnodes-export.csv') {
+export function exportToCSV(nodes: PNode[], isSample = false) {
   const headers = [
     'Node ID',
     'IP Address',
@@ -34,14 +29,14 @@ export function exportToCSV(nodes: PNode[], filename: string = 'pnodes-export.cs
     node.id,
     node.ip,
     node.status,
-    node.metrics.latency,
+    node.metrics.latency ?? 'Unknown',
     node.metrics.uptime.toFixed(2),
     node.health.total,
     (node.storage.used / (1024 ** 3)).toFixed(2),
     (node.storage.committed / (1024 ** 3)).toFixed(2),
     node.storage.usagePercent.toFixed(2),
     node.version || 'N/A',
-    node.credits || 0,
+    node.credits ?? 'Unknown',
     node.rank || 0,
     node.isPublic ? 'Yes' : 'No',
     node.isSeed ? 'Yes' : 'No',
@@ -55,22 +50,23 @@ export function exportToCSV(nodes: PNode[], filename: string = 'pnodes-export.cs
     ...rows.map(row => row.map(cell => `"${cell}"`).join(','))
   ].join('\n');
 
-  downloadFile(csvContent, filename, 'text/csv');
+  downloadFile(csvContent, fileName('pnodes-export.csv', isSample), 'text/csv');
 }
 
-export function exportToJSON(nodes: PNode[], filename: string = 'pnodes-export.json') {
+export function exportToJSON(nodes: PNode[], isSample = false) {
   const jsonContent = JSON.stringify(nodes, null, 2);
-  downloadFile(jsonContent, filename, 'application/json');
+  downloadFile(jsonContent, fileName('pnodes-export.json', isSample), 'application/json');
 }
 
-export function exportSummaryToJSON(nodes: PNode[], filename: string = 'network-summary.json') {
+export function exportSummaryToJSON(nodes: PNode[], isSample = false) {
   const summary = {
     timestamp: new Date().toISOString(),
+    isSampleData: isSample,
     totalNodes: nodes.length,
     onlineNodes: nodes.filter(n => n.status === 'online').length,
     offlineNodes: nodes.filter(n => n.status === 'offline').length,
     unstableNodes: nodes.filter(n => n.status === 'unstable').length,
-    averageLatency: nodes.reduce((sum, n) => sum + n.metrics.latency, 0) / nodes.length,
+    averageLatency: averageKnown(nodes.map(n => n.metrics.latency)),
     averageUptime: nodes.reduce((sum, n) => sum + n.metrics.uptime, 0) / nodes.length,
     averageHealth: nodes.reduce((sum, n) => sum + n.health.total, 0) / nodes.length,
     totalStorage: nodes.reduce((sum, n) => sum + n.storage.used, 0),
@@ -85,10 +81,12 @@ export function exportSummaryToJSON(nodes: PNode[], filename: string = 'network-
   };
 
   const jsonContent = JSON.stringify(summary, null, 2);
-  downloadFile(jsonContent, filename, 'application/json');
+  downloadFile(jsonContent, fileName('network-summary.json', isSample), 'application/json');
 }
 
-export function exportSummaryToPDF(nodes: PNode[], filename: string = 'network-summary.pdf') {
+export async function exportSummaryToPDF(nodes: PNode[], isSample = false) {
+  // jsPDF is large, so it loads only when someone asks for a PDF
+  const { default: jsPDF } = await import('jspdf');
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -100,7 +98,7 @@ export function exportSummaryToPDF(nodes: PNode[], filename: string = 'network-s
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(24);
   doc.setFont('helvetica', 'bold');
-  doc.text('Xandeum Network Report', pageWidth / 2, 20, { align: 'center' });
+  doc.text(isSample ? 'Xandeum Report (SAMPLE DATA)' : 'Xandeum Network Report', pageWidth / 2, 20, { align: 'center' });
   
   doc.setFontSize(10);
   doc.setFont('helvetica', 'normal');
@@ -123,7 +121,7 @@ export function exportSummaryToPDF(nodes: PNode[], filename: string = 'network-s
   const onlineNodes = nodes.filter(n => n.status === 'online').length;
   const offlineNodes = nodes.filter(n => n.status === 'offline').length;
   const unstableNodes = nodes.filter(n => n.status === 'unstable').length;
-  const avgLatency = nodes.reduce((sum, n) => sum + n.metrics.latency, 0) / nodes.length;
+  const avgLatency = averageKnown(nodes.map(n => n.metrics.latency));
   const avgUptime = nodes.reduce((sum, n) => sum + n.metrics.uptime, 0) / nodes.length;
   const avgHealth = nodes.reduce((sum, n) => sum + n.health.total, 0) / nodes.length;
   const totalStorage = nodes.reduce((sum, n) => sum + n.storage.used, 0);
@@ -132,7 +130,7 @@ export function exportSummaryToPDF(nodes: PNode[], filename: string = 'network-s
   const stats = [
     `Total Nodes: ${nodes.length}`,
     `Online: ${onlineNodes} | Offline: ${offlineNodes} | Unstable: ${unstableNodes}`,
-    `Average Latency: ${avgLatency.toFixed(2)}ms`,
+    `Average Latency: ${avgLatency === null ? 'Unknown' : `${avgLatency.toFixed(0)}ms`}`,
     `Average Uptime: ${avgUptime.toFixed(2)}%`,
     `Average Health Score: ${avgHealth.toFixed(2)}/100`,
     `Total Storage Used: ${formatBytes(totalStorage)}`,
@@ -173,7 +171,7 @@ export function exportSummaryToPDF(nodes: PNode[], filename: string = 'network-s
     doc.text(`#${idx + 1}`, 25, yPos);
     doc.text(node.id.substring(0, 20) + '...', 45, yPos);
     doc.text(node.health.total.toString(), 120, yPos);
-    doc.text((node.credits || 0).toString(), 150, yPos);
+    doc.text(formatCredits(node.credits), 150, yPos);
     doc.text(node.status.toUpperCase(), 175, yPos);
     yPos += 6;
   });
@@ -212,11 +210,11 @@ export function exportSummaryToPDF(nodes: PNode[], filename: string = 'network-s
   const footerY = pageHeight - 15;
   doc.setFontSize(8);
   doc.setTextColor(128, 128, 128);
-  doc.text('Xandeum Network Observer - Real-time pNode Analytics', pageWidth / 2, footerY, { align: 'center' });
+  doc.text('Xandeum Network Observer - pNode report', pageWidth / 2, footerY, { align: 'center' });
   doc.text(`Page 1 of ${doc.getNumberOfPages()}`, pageWidth - 20, footerY, { align: 'right' });
   
   // Save
-  doc.save(filename);
+  doc.save(fileName('network-summary.pdf', isSample));
 }
 
 function getGeographicDistribution(nodes: PNode[]) {

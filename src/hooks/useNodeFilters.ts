@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback } from 'react';
-import { PNode } from '@/types/pnode';
+import type { PNode } from '@/types/pnode';
 import { calculateHealthScore } from '@/services/health-score';
 
 export interface NodeFilters {
@@ -38,6 +38,12 @@ export interface FilterPreset {
 }
 
 export const FILTER_PRESETS: FilterPreset[] = [
+  {
+    id: 'online',
+    name: 'Online Only',
+    description: 'Nodes seen in the last two minutes',
+    filters: { status: ['online'] }
+  },
   {
     id: 'top-performers',
     name: 'Top Performers',
@@ -95,6 +101,108 @@ export const FILTER_PRESETS: FilterPreset[] = [
   }
 ];
 
+/** Apply every filter, then sort. */
+export function filterNodes(nodes: PNode[], filters: NodeFilters): PNode[] {
+  let result = [...nodes];
+
+  // Search filter
+  if (filters.search) {
+    const searchLower = filters.search.toLowerCase();
+    result = result.filter(node =>
+      node.id.toLowerCase().includes(searchLower) ||
+      node.ip.toLowerCase().includes(searchLower) ||
+      node.geo?.country?.toLowerCase().includes(searchLower) ||
+      node.geo?.city?.toLowerCase().includes(searchLower)
+    );
+  }
+
+  // Status filter
+  if (filters.status.length > 0) {
+    result = result.filter(node => filters.status.includes(node.status));
+  }
+
+  // Region filter
+  if (filters.regions.length > 0) {
+    result = result.filter(node => 
+      node.geo?.country && filters.regions.includes(node.geo.country)
+    );
+  }
+
+  // Health score filter
+  result = result.filter(node => {
+    const score = calculateHealthScore(node).overall;
+    return score >= filters.healthScoreMin && score <= filters.healthScoreMax;
+  });
+
+  // Uptime filter
+  if (filters.uptimeMin > 0) {
+    result = result.filter(node => (node.metrics.uptime) >= filters.uptimeMin);
+  }
+
+  // Latency filter
+  if (filters.latencyMax < 1000) {
+    // Nodes with an unknown latency cannot pass a latency limit
+    result = result.filter(node => node.metrics.latency !== null && node.metrics.latency <= filters.latencyMax);
+  }
+
+  // Storage filter
+  if (filters.storageMin > 0) {
+    result = result.filter(node => {
+      const storageGB = (node.storage?.committed || 0) / (1024 * 1024 * 1024);
+      return storageGB >= filters.storageMin;
+    });
+  }
+
+  // Version filter
+  if (filters.versions.length > 0) {
+    result = result.filter(node => 
+      node.version && filters.versions.includes(node.version)
+    );
+  }
+
+  // Sort. Nodes with an unknown latency always go last.
+  const unknownLatency = filters.sortOrder === 'asc' ? Infinity : -Infinity;
+  result.sort((a, b) => {
+    let aValue: number;
+    let bValue: number;
+
+    switch (filters.sortBy) {
+      case 'healthScore':
+        aValue = calculateHealthScore(a).overall;
+        bValue = calculateHealthScore(b).overall;
+        break;
+      case 'uptime':
+        aValue = a.metrics.uptime;
+        bValue = b.metrics.uptime;
+        break;
+      case 'latency':
+        aValue = a.metrics.latency ?? unknownLatency;
+        bValue = b.metrics.latency ?? unknownLatency;
+        break;
+      case 'storage':
+        aValue = a.storage?.committed || 0;
+        bValue = b.storage?.committed || 0;
+        break;
+      case 'credits':
+        aValue = a.credits || 0;
+        bValue = b.credits || 0;
+        break;
+      case 'name':
+        return filters.sortOrder === 'asc' 
+          ? a.ip.localeCompare(b.ip)
+          : b.ip.localeCompare(a.ip);
+      default:
+        aValue = 0;
+        bValue = 0;
+    }
+
+    if (aValue === bValue) return 0;
+    return filters.sortOrder === 'asc' ? aValue - bValue : bValue - aValue;
+  });
+
+  return result;
+}
+
 export function useNodeFilters(nodes: PNode[]) {
   const [filters, setFilters] = useState<NodeFilters>(DEFAULT_FILTERS);
   const [activePreset, setActivePreset] = useState<string | null>(null);
@@ -118,104 +226,7 @@ export function useNodeFilters(nodes: PNode[]) {
     };
   }, [nodes]);
 
-  // Apply filters
-  const filteredNodes = useMemo(() => {
-    let result = [...nodes];
-
-    // Search filter
-    if (filters.search) {
-      const searchLower = filters.search.toLowerCase();
-      result = result.filter(node =>
-        node.id.toLowerCase().includes(searchLower) ||
-        node.address.toLowerCase().includes(searchLower) ||
-        node.geo?.country?.toLowerCase().includes(searchLower) ||
-        node.geo?.city?.toLowerCase().includes(searchLower)
-      );
-    }
-
-    // Status filter
-    if (filters.status.length > 0) {
-      result = result.filter(node => filters.status.includes(node.status));
-    }
-
-    // Region filter
-    if (filters.regions.length > 0) {
-      result = result.filter(node => 
-        node.geo?.country && filters.regions.includes(node.geo.country)
-      );
-    }
-
-    // Health score filter
-    result = result.filter(node => {
-      const score = calculateHealthScore(node).overall;
-      return score >= filters.healthScoreMin && score <= filters.healthScoreMax;
-    });
-
-    // Uptime filter
-    if (filters.uptimeMin > 0) {
-      result = result.filter(node => (node.uptime || 0) >= filters.uptimeMin);
-    }
-
-    // Latency filter
-    if (filters.latencyMax < 1000) {
-      result = result.filter(node => (node.latency || 0) <= filters.latencyMax);
-    }
-
-    // Storage filter
-    if (filters.storageMin > 0) {
-      result = result.filter(node => {
-        const storageGB = (node.storage?.committed || 0) / (1024 * 1024 * 1024);
-        return storageGB >= filters.storageMin;
-      });
-    }
-
-    // Version filter
-    if (filters.versions.length > 0) {
-      result = result.filter(node => 
-        node.version && filters.versions.includes(node.version)
-      );
-    }
-
-    // Sort
-    result.sort((a, b) => {
-      let aValue: number;
-      let bValue: number;
-
-      switch (filters.sortBy) {
-        case 'healthScore':
-          aValue = calculateHealthScore(a).overall;
-          bValue = calculateHealthScore(b).overall;
-          break;
-        case 'uptime':
-          aValue = a.uptime || 0;
-          bValue = b.uptime || 0;
-          break;
-        case 'latency':
-          aValue = a.latency || 0;
-          bValue = b.latency || 0;
-          break;
-        case 'storage':
-          aValue = a.storage?.committed || 0;
-          bValue = b.storage?.committed || 0;
-          break;
-        case 'credits':
-          aValue = a.credits || 0;
-          bValue = b.credits || 0;
-          break;
-        case 'name':
-          return filters.sortOrder === 'asc' 
-            ? a.address.localeCompare(b.address)
-            : b.address.localeCompare(a.address);
-        default:
-          aValue = 0;
-          bValue = 0;
-      }
-
-      return filters.sortOrder === 'asc' ? aValue - bValue : bValue - aValue;
-    });
-
-    return result;
-  }, [nodes, filters]);
+  const filteredNodes = useMemo(() => filterNodes(nodes, filters), [nodes, filters]);
 
   // Update filter
   const updateFilter = useCallback(<K extends keyof NodeFilters>(
@@ -230,7 +241,8 @@ export function useNodeFilters(nodes: PNode[]) {
   const applyPreset = useCallback((presetId: string) => {
     const preset = FILTER_PRESETS.find(p => p.id === presetId);
     if (preset) {
-      setFilters(prev => ({ ...prev, ...preset.filters }));
+      // Start clean, so an earlier preset does not leave filters behind
+      setFilters({ ...DEFAULT_FILTERS, ...preset.filters });
       setActivePreset(presetId);
     }
   }, []);

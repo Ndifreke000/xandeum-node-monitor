@@ -16,14 +16,18 @@ export function NetworkHealth({ nodes, className }: NetworkHealthProps) {
     let colorClass = "text-emerald-500";
     let pulseClass = "bg-emerald-500";
 
-    if (healthPercentage < 80) {
-        status = "Degraded";
-        colorClass = "text-amber-500";
-        pulseClass = "bg-amber-500";
+    if (totalNodes === 0) {
+        status = "Loading";
+        colorClass = "text-muted-foreground";
+        pulseClass = "bg-muted-foreground";
     } else if (healthPercentage < 50) {
         status = "Critical";
         colorClass = "text-rose-500";
         pulseClass = "bg-rose-500";
+    } else if (healthPercentage < 80) {
+        status = "Degraded";
+        colorClass = "text-amber-500";
+        pulseClass = "bg-amber-500";
     }
 
     return (

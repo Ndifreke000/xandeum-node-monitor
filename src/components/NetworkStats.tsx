@@ -1,6 +1,8 @@
 import { PNode } from '@/types/pnode';
 import { Card, CardContent } from '@/components/ui/card';
 import { Server, Activity, Database, GitBranch, HardDrive, Globe, Info } from 'lucide-react';
+import { formatBytes } from '@/lib/format';
+import { ModeBadge } from './ModeBadge';
 import {
   Tooltip,
   TooltipContent,
@@ -15,24 +17,15 @@ interface NetworkStatsProps {
 export const NetworkStats = ({ nodes }: NetworkStatsProps) => {
   const activeNodes = nodes.filter(n => n.status === 'online').length;
 
-  // Calculate Network Stability (Avg Health) - handle nodes with 0 health
-  const nodesWithHealth = nodes.filter(n => n.health && n.health.total > 0);
-  const networkStability = nodesWithHealth.length > 0
-    ? Math.round(nodesWithHealth.reduce((acc, n) => acc + n.health.total, 0) / nodesWithHealth.length)
+  // Calculate Network Stability (Avg Health)
+  const networkStability = nodes.length > 0
+    ? Math.round(nodes.reduce((acc, n) => acc + n.health.total, 0) / nodes.length)
     : 0;
 
   // Calculate Total Storage (Sum of Used Storage)
   const totalStorageBytes = nodes.reduce((acc, n) => acc + (n.storage?.used || 0), 0);
   const totalCommittedBytes = nodes.reduce((acc, n) => acc + (n.storage?.committed || 0), 0);
   const saturation = totalCommittedBytes > 0 ? (totalStorageBytes / totalCommittedBytes) * 100 : 0;
-
-  const formatBytes = (bytes: number) => {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  };
 
   // Find Consensus Version (Most common version)
   const versionCounts = nodes.reduce((acc, n) => {
@@ -62,25 +55,25 @@ export const NetworkStats = ({ nodes }: NetworkStatsProps) => {
       color: 'text-orange-500',
       subtext: `${nodes.length} Total Discovered`,
       bg: 'bg-orange-500/10',
-      tooltip: 'Number of pNodes currently online and responding to network requests'
+      tooltip: 'pNodes the network has seen in the last two minutes'
     },
     {
-      label: 'Network Stability',
-      value: `${networkStability}%`,
+      label: 'Average Health',
+      value: `${networkStability}/100`,
       icon: Activity,
       color: 'text-green-500',
-      subtext: 'Avg Health Score',
+      subtext: 'Uptime, status and latency',
       bg: 'bg-green-500/10',
-      tooltip: 'Average health score across all nodes, indicating overall network reliability'
+      tooltip: 'Mean of the basic health score: uptime 40%, seen recently 35%, latency 25%'
     },
     {
       label: 'Storage Capacity',
       value: formatBytes(totalCommittedBytes),
       icon: Database,
       color: 'text-cyan-500',
-      subtext: `${saturation.toFixed(1)}% Used`,
+      subtext: `${saturation.toFixed(saturation < 1 ? 2 : 1)}% Used`,
       bg: 'bg-cyan-500/10',
-      badge: saturation > 80 ? 'HIGH' : 'OPTIMAL',
+      badge: saturation > 80 ? 'HIGH' : undefined,
       badgeColor: saturation > 80 ? 'text-rose-500 bg-rose-500/10 border-rose-500/20' : 'text-emerald-500 bg-emerald-500/10 border-emerald-500/20',
       tooltip: 'Total storage capacity committed by all pNodes in the network'
     },
@@ -94,7 +87,7 @@ export const NetworkStats = ({ nodes }: NetworkStatsProps) => {
       tooltip: 'Actual storage currently being used across the network'
     },
     {
-      label: 'Consensus Ver',
+      label: 'Main Version',
       value: consensusVersion.split('-')[0], // Show only base version
       icon: GitBranch,
       color: 'text-purple-500',
@@ -123,10 +116,7 @@ export const NetworkStats = ({ nodes }: NetworkStatsProps) => {
                     </TooltipContent>
                   </Tooltip>
                   {stat.label === 'Active Nodes' && (
-                    <div className="flex items-center gap-1.5 bg-green-500/10 px-1.5 py-0.5 rounded border border-green-500/20">
-                      <div className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
-                      <span className="text-[10px] font-bold text-green-500 tracking-tighter">LIVE</span>
-                    </div>
+                    <ModeBadge />
                   )}
                   {stat.badge && (
                     <div className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${stat.badgeColor}`}>
@@ -154,7 +144,7 @@ export const NetworkStats = ({ nodes }: NetworkStatsProps) => {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-[10px] md:text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
-                    Regional Distribution
+                    Top Countries
                   </div>
                   <div className="flex flex-wrap gap-x-3 gap-y-1">
                     {topRegions.map(([region, count]) => (
@@ -165,9 +155,6 @@ export const NetworkStats = ({ nodes }: NetworkStatsProps) => {
                     ))}
                   </div>
                 </div>
-              </div>
-              <div className="text-[9px] md:text-[10px] text-muted-foreground italic text-left md:text-right flex-shrink-0">
-                Requirement 8: Ecosystem Health & Network Growth Visibility
               </div>
             </div>
           </CardContent>

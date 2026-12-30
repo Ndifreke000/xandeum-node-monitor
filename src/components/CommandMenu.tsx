@@ -47,9 +47,10 @@ export function CommandMenu({ nodes, onSelectNode }: CommandMenuProps) {
                 <CommandList>
                     <CommandEmpty>No results found.</CommandEmpty>
                     <CommandGroup heading="Active Nodes">
-                        {(nodes || []).filter(n => n.status === 'online').slice(0, 10).map((node) => (
+                        {(nodes || []).filter(n => n.status === 'online').map((node) => (
                             <CommandItem
                                 key={node.id}
+                                value={`${node.ip} ${node.id}`}
                                 onSelect={() => {
                                     onSelectNode(node);
                                     setOpen(false);
@@ -69,9 +70,10 @@ export function CommandMenu({ nodes, onSelectNode }: CommandMenuProps) {
                         ))}
                     </CommandGroup>
                     <CommandGroup heading="Other Nodes">
-                        {(nodes || []).filter(n => n.status !== 'online').slice(0, 5).map((node) => (
+                        {(nodes || []).filter(n => n.status !== 'online').map((node) => (
                             <CommandItem
                                 key={node.id}
+                                value={`${node.ip} ${node.id}`}
                                 onSelect={() => {
                                     onSelectNode(node);
                                     setOpen(false);

@@ -24,7 +24,7 @@ export function CollapsibleSection({
     <div className="border rounded-lg overflow-hidden">
       <Button
         variant="ghost"
-        className="w-full justify-between p-4 h-auto hover:bg-muted/50"
+        className="w-full justify-between gap-2 p-4 h-auto whitespace-normal hover:bg-muted/50"
         onClick={() => setIsOpen(!isOpen)}
       >
         <div className="flex items-center gap-3 text-left">
@@ -48,7 +48,7 @@ export function CollapsibleSection({
       <div
         className={cn(
           "transition-all duration-300 ease-in-out overflow-hidden",
-          isOpen ? "max-h-[5000px] opacity-100" : "max-h-0 opacity-0"
+          isOpen ? "max-h-[5000px] opacity-100" : "max-h-0 opacity-0 invisible"
         )}
       >
         <div className="p-4 pt-0 border-t">

@@ -1,74 +1,22 @@
-import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { Loader2, TrendingUp, Database } from 'lucide-react';
+import { TrendingUp, Database } from 'lucide-react';
 import { GossipFeed } from './GossipFeed';
-
-interface HistorySnapshot {
-    timestamp: number;
-    total_nodes: number;
-    online_nodes: number;
-    total_storage: number;
-}
-
-const formatBytes = (bytes: number) => {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-};
-
-import { PNode } from '@/types/pnode';
+import { ModeBadge } from './ModeBadge';
+import { useNetworkHistory } from '@/hooks/useNetwork';
+import { formatBytes } from '@/lib/format';
+import type { PNode } from '@/types/pnode';
 
 interface HistoricalChartsProps {
     nodes: PNode[];
 }
 
 export function HistoricalCharts({ nodes }: HistoricalChartsProps) {
-    const [data, setData] = useState<HistorySnapshot[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-
-    useEffect(() => {
-        const fetchData = async () => {
-            try {
-                const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-                const response = await fetch(`${apiUrl}/history`);
-                if (!response.ok) throw new Error('Failed to fetch history');
-                const jsonData = await response.json();
-
-                // Transform timestamp to readable time and reverse to get ASC order
-                const formattedData = jsonData.reverse().map((item: HistorySnapshot) => ({
-                    ...item,
-                    time: new Date(item.timestamp * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-                }));
-
-                setData(formattedData);
-            } catch (err) {
-                console.error("Failed to fetch history:", err);
-                setError("Could not load historical data");
-            } finally {
-                setIsLoading(false);
-            }
-        };
-
-        fetchData();
-        const interval = setInterval(fetchData, 5000); // Update every 5 seconds for more "real-time" feel
-        return () => clearInterval(interval);
-    }, []);
-
-    if (isLoading) {
-        return (
-            <div className="flex justify-center p-8">
-                <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            </div>
-        );
-    }
-
-    if (error || data.length === 0) {
-        return null; // Hide if no data or error
-    }
+    const { data: history = [] } = useNetworkHistory();
+    const data = history.map((point) => ({
+        ...point,
+        time: new Date(point.timestamp * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    }));
 
     return (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
@@ -77,14 +25,8 @@ export function HistoricalCharts({ nodes }: HistoricalChartsProps) {
                 <Card className="border border-border/50 shadow-sm">
                     <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                         <div className="flex items-center gap-2">
-                            <CardTitle className="text-sm font-medium text-muted-foreground">Network Growth (24h)</CardTitle>
-                            <div className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20">
-                                <span className="relative flex h-1.5 w-1.5">
-                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75"></span>
-                                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-amber-500"></span>
-                                </span>
-                                <span className="text-[9px] font-bold text-amber-500 uppercase tracking-tighter">Live</span>
-                            </div>
+                            <CardTitle className="text-sm font-medium text-muted-foreground">Number of Nodes</CardTitle>
+                            <ModeBadge />
                         </div>
                         <TrendingUp className="h-4 w-4 text-amber-500" />
                     </CardHeader>
@@ -150,14 +92,8 @@ export function HistoricalCharts({ nodes }: HistoricalChartsProps) {
                 <Card className="border border-border/50 shadow-sm">
                     <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                         <div className="flex items-center gap-2">
-                            <CardTitle className="text-sm font-medium text-muted-foreground">Storage Capacity (24h)</CardTitle>
-                            <div className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20">
-                                <span className="relative flex h-1.5 w-1.5">
-                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-500 opacity-75"></span>
-                                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-blue-500"></span>
-                                </span>
-                                <span className="text-[9px] font-bold text-blue-500 uppercase tracking-tighter">Live</span>
-                            </div>
+                            <CardTitle className="text-sm font-medium text-muted-foreground">Storage Used</CardTitle>
+                            <ModeBadge />
                         </div>
                         <Database className="h-4 w-4 text-blue-500" />
                     </CardHeader>

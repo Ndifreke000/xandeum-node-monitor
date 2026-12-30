@@ -1,55 +1,36 @@
-import { useState, useEffect } from 'react';
+import { useSyncExternalStore } from 'react';
 
-export interface Bookmark {
-  nodeId: string;
-  label?: string;
-  addedAt: number;
+// Watched nodes, kept in this browser and shared by every component.
+const KEY = 'watched-nodes';
+const listeners = new Set<() => void>();
+
+function read(): ReadonlySet<string> {
+  try {
+    const stored = JSON.parse(localStorage.getItem(KEY) || '[]');
+    return new Set(Array.isArray(stored) ? stored : []);
+  } catch {
+    return new Set();
+  }
+}
+
+let watched: ReadonlySet<string> = read();
+
+function toggle(nodeId: string) {
+  const next = new Set(watched);
+  if (!next.delete(nodeId)) next.add(nodeId);
+  watched = next;
+  localStorage.setItem(KEY, JSON.stringify([...next]));
+  listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 export function useBookmarks() {
-  const [bookmarks, setBookmarks] = useState<Bookmark[]>(() => {
-    const stored = localStorage.getItem('node-bookmarks');
-    return stored ? JSON.parse(stored) : [];
-  });
-
-  useEffect(() => {
-    localStorage.setItem('node-bookmarks', JSON.stringify(bookmarks));
-  }, [bookmarks]);
-
-  const addBookmark = (nodeId: string, label?: string) => {
-    if (!bookmarks.find(b => b.nodeId === nodeId)) {
-      setBookmarks([...bookmarks, { nodeId, label, addedAt: Date.now() }]);
-    }
-  };
-
-  const removeBookmark = (nodeId: string) => {
-    setBookmarks(bookmarks.filter(b => b.nodeId !== nodeId));
-  };
-
-  const isBookmarked = (nodeId: string) => {
-    return bookmarks.some(b => b.nodeId === nodeId);
-  };
-
-  const toggleBookmark = (nodeId: string, label?: string) => {
-    if (isBookmarked(nodeId)) {
-      removeBookmark(nodeId);
-    } else {
-      addBookmark(nodeId, label);
-    }
-  };
-
-  const updateLabel = (nodeId: string, label: string) => {
-    setBookmarks(bookmarks.map(b => 
-      b.nodeId === nodeId ? { ...b, label } : b
-    ));
-  };
-
-  return {
-    bookmarks,
-    addBookmark,
-    removeBookmark,
-    isBookmarked,
-    toggleBookmark,
-    updateLabel
-  };
+  const nodes = useSyncExternalStore(subscribe, () => watched);
+  return { watched: nodes, toggle, isWatched: (id: string) => nodes.has(id) };
 }

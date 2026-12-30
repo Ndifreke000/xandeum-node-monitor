@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -9,35 +9,14 @@ import {
   Play, 
   Pause, 
   RotateCcw, 
-  Zap, 
   AlertTriangle,
   CheckCircle,
   XCircle,
-  Activity,
-  Network,
-  Shield
+  Network
 } from 'lucide-react';
-import { PNode } from '@/types/pnode';
-
-interface SimulationNode {
-  id: string;
-  x: number;
-  y: number;
-  status: 'active' | 'proposing' | 'voting' | 'failed' | 'recovering';
-  votes: number;
-  isLeader: boolean;
-  lastSeen: number;
-  connections: string[];
-}
-
-interface ConsensusRound {
-  round: number;
-  leader: string;
-  proposal: string;
-  votes: Map<string, boolean>;
-  status: 'proposing' | 'voting' | 'committed' | 'failed';
-  timestamp: number;
-}
+import type { PNode } from '@/types/pnode';
+import { shortId } from '@/lib/format';
+import { createSimulation, playRound, SimNode, SimRound } from '@/services/consensus-sim';
 
 interface ConsensusSimulatorProps {
   nodes: PNode[];
@@ -48,173 +27,39 @@ export function ConsensusSimulator({ nodes }: ConsensusSimulatorProps) {
   const [simulationSpeed, setSimulationSpeed] = useState(1);
   const [failureRate, setFailureRate] = useState(0);
   const [showConnections, setShowConnections] = useState(true);
-  const [currentRound, setCurrentRound] = useState(0);
-  const [consensusHistory, setConsensusHistory] = useState<ConsensusRound[]>([]);
-  const [simulationNodes, setSimulationNodes] = useState<SimulationNode[]>([]);
+  const [history, setHistory] = useState<SimRound[]>([]);
+  const [simulationNodes, setSimulationNodes] = useState<SimNode[]>([]);
+  const currentRound = history[history.length - 1]?.round ?? 0;
 
-  // Initialize simulation nodes from real pNodes
-  useEffect(() => {
-    if (nodes.length === 0) return;
-
-    const simNodes: SimulationNode[] = nodes.slice(0, 12).map((node, index) => {
-      const angle = (index / Math.min(nodes.length, 12)) * 2 * Math.PI;
-      const radius = 120;
-      return {
-        id: node.id.substring(0, 8),
-        x: 150 + radius * Math.cos(angle),
-        y: 150 + radius * Math.sin(angle),
-        status: node.status === 'online' ? 'active' : 'failed',
-        votes: 0,
-        isLeader: index === 0,
-        lastSeen: Date.now(),
-        connections: []
-      };
-    });
-
-    // Create mesh network connections
-    simNodes.forEach((node, i) => {
-      const connections: string[] = [];
-      // Connect to 3-4 neighbors
-      for (let j = 1; j <= 3; j++) {
-        const neighborIndex = (i + j) % simNodes.length;
-        connections.push(simNodes[neighborIndex].id);
-      }
-      node.connections = connections;
-    });
-
-    setSimulationNodes(simNodes);
-  }, [nodes]);
-
-  // Consensus simulation logic
-  const runConsensusRound = useCallback(() => {
-    setSimulationNodes(prev => {
-      const newNodes = [...prev];
-      
-      // Simulate random failures based on failure rate
-      if (failureRate > 0 && Math.random() < failureRate / 100) {
-        const randomIndex = Math.floor(Math.random() * newNodes.length);
-        if (newNodes[randomIndex].status !== 'failed') {
-          newNodes[randomIndex].status = 'failed';
-          newNodes[randomIndex].lastSeen = Date.now();
-        }
-      }
-
-      // Recover failed nodes (Byzantine fault tolerance)
-      newNodes.forEach(node => {
-        if (node.status === 'failed' && Date.now() - node.lastSeen > 3000) {
-          node.status = 'recovering';
-          setTimeout(() => {
-            setSimulationNodes(n => n.map(nd => 
-              nd.id === node.id ? { ...nd, status: 'active' } : nd
-            ));
-          }, 1000);
-        }
-      });
-
-      // Leader election (Raft-like)
-      const activeNodes = newNodes.filter(n => n.status === 'active' || n.status === 'proposing');
-      if (activeNodes.length > 0) {
-        const currentLeader = newNodes.find(n => n.isLeader);
-        if (!currentLeader || currentLeader.status === 'failed') {
-          // Elect new leader
-          newNodes.forEach(n => n.isLeader = false);
-          const newLeader = activeNodes[Math.floor(Math.random() * activeNodes.length)];
-          newLeader.isLeader = true;
-          newLeader.status = 'proposing';
-        }
-
-        // Consensus voting
-        const leader = newNodes.find(n => n.isLeader);
-        if (leader && leader.status === 'proposing') {
-          // Voting phase
-          activeNodes.forEach(node => {
-            if (node.id !== leader.id) {
-              node.status = 'voting';
-              node.votes = Math.random() > 0.1 ? 1 : 0; // 90% vote yes
-            }
-          });
-
-          // Count votes
-          const totalVotes = activeNodes.reduce((sum, n) => sum + n.votes, 0);
-          const quorum = Math.ceil(activeNodes.length * 0.67); // 2/3 majority
-
-          if (totalVotes >= quorum) {
-            // Consensus reached
-            leader.status = 'active';
-            activeNodes.forEach(n => n.status = 'active');
-            
-            setConsensusHistory(prev => [...prev, {
-              round: currentRound + 1,
-              leader: leader.id,
-              proposal: `Block ${currentRound + 1}`,
-              votes: new Map(activeNodes.map(n => [n.id, n.votes === 1])),
-              status: 'committed' as const,
-              timestamp: Date.now()
-            }].slice(-10)); // Keep last 10 rounds
-            
-            setCurrentRound(r => r + 1);
-          }
-        }
-      }
-
-      return newNodes;
-    });
-  }, [currentRound, failureRate]);
-
-  // Simulation loop
-  useEffect(() => {
-    if (!isRunning || simulationNodes.length === 0) return;
-
-    const interval = setInterval(() => {
-      runConsensusRound();
-    }, 2000 / simulationSpeed);
-
-    return () => clearInterval(interval);
-  }, [isRunning, simulationSpeed, runConsensusRound, simulationNodes.length]);
-
-  const resetSimulation = () => {
+  // Take twelve node names from the network. Refreshing the data does not restart it.
+  const names = nodes.slice(0, 12).map((node) => shortId(node.id, 8)).sort().join('|');
+  const reset = useCallback(() => {
     setIsRunning(false);
-    setCurrentRound(0);
-    setConsensusHistory([]);
-    setSimulationNodes(prev => prev.map(node => ({
-      ...node,
-      status: 'active',
-      votes: 0,
-      isLeader: node.id === prev[0]?.id
-    })));
-  };
+    setHistory([]);
+    setSimulationNodes(names ? createSimulation(names.split('|')) : []);
+  }, [names]);
+  useEffect(reset, [reset]);
 
-  const getNodeColor = (status: SimulationNode['status']) => {
-    switch (status) {
-      case 'active': return '#10b981';
-      case 'proposing': return '#3b82f6';
-      case 'voting': return '#f59e0b';
-      case 'failed': return '#ef4444';
-      case 'recovering': return '#8b5cf6';
-      default: return '#6b7280';
-    }
-  };
+  useEffect(() => {
+    if (!isRunning) return;
+    const timer = setTimeout(() => {
+      const { nodes: next, result } = playRound(simulationNodes, currentRound + 1, failureRate);
+      setSimulationNodes(next);
+      setHistory((previous) => [...previous, result].slice(-50));
+    }, 2000 / simulationSpeed);
+    return () => clearTimeout(timer);
+  }, [isRunning, simulationNodes, currentRound, failureRate, simulationSpeed]);
 
-  const getStatusIcon = (status: SimulationNode['status']) => {
-    switch (status) {
-      case 'active': return <CheckCircle className="h-3 w-3" />;
-      case 'proposing': return <Zap className="h-3 w-3" />;
-      case 'voting': return <Activity className="h-3 w-3" />;
-      case 'failed': return <XCircle className="h-3 w-3" />;
-      case 'recovering': return <Shield className="h-3 w-3" />;
-      default: return <Network className="h-3 w-3" />;
-    }
-  };
+  const getNodeColor = (node: SimNode) =>
+    node.status === 'failed' ? '#ef4444' : node.isLeader ? '#3b82f6' : node.vote === false ? '#f59e0b' : '#10b981';
 
-  const stats = useMemo(() => {
-    const active = simulationNodes.filter(n => n.status === 'active').length;
-    const failed = simulationNodes.filter(n => n.status === 'failed').length;
-    const successRate = consensusHistory.length > 0 
-      ? (consensusHistory.filter(r => r.status === 'committed').length / consensusHistory.length) * 100 
-      : 0;
-    
-    return { active, failed, successRate, total: simulationNodes.length };
-  }, [simulationNodes, consensusHistory]);
+  const failed = simulationNodes.filter((n) => n.status === 'failed').length;
+  const stats = {
+    active: simulationNodes.length - failed,
+    failed,
+    total: simulationNodes.length,
+    successRate: history.length > 0 ? (history.filter((r) => r.committed).length / history.length) * 100 : null,
+  };
 
   if (nodes.length === 0) {
     return (
@@ -222,7 +67,7 @@ export function ConsensusSimulator({ nodes }: ConsensusSimulatorProps) {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Network className="h-5 w-5" />
-            Live Consensus Simulator
+            Consensus Simulator
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -238,12 +83,12 @@ export function ConsensusSimulator({ nodes }: ConsensusSimulatorProps) {
   return (
     <Card className="overflow-hidden">
       <CardHeader className="pb-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="flex items-center gap-2">
             <Network className="h-5 w-5" />
-            Live Consensus Simulator
+            Consensus Simulator
             <Badge variant="outline" className="ml-2">
-              Byzantine Fault Tolerant
+              Simulation
             </Badge>
           </CardTitle>
           <div className="flex items-center gap-2">
@@ -259,7 +104,7 @@ export function ConsensusSimulator({ nodes }: ConsensusSimulatorProps) {
             <Button
               variant="outline"
               size="sm"
-              onClick={resetSimulation}
+              onClick={reset}
               className="gap-2"
             >
               <RotateCcw className="h-4 w-4" />
@@ -284,8 +129,8 @@ export function ConsensusSimulator({ nodes }: ConsensusSimulatorProps) {
             <div className="text-xl md:text-2xl font-bold text-red-500">{stats.failed}</div>
           </div>
           <div className="bg-muted/50 rounded-lg p-2 md:p-3">
-            <div className="text-[10px] md:text-xs text-muted-foreground mb-1">Success Rate</div>
-            <div className="text-xl md:text-2xl font-bold text-blue-500">{stats.successRate.toFixed(0)}%</div>
+            <div className="text-[10px] md:text-xs text-muted-foreground mb-1">Rounds Agreed</div>
+            <div className="text-xl md:text-2xl font-bold text-blue-500">{stats.successRate === null ? '-' : `${stats.successRate.toFixed(0)}%`}</div>
           </div>
         </div>
 
@@ -303,7 +148,7 @@ export function ConsensusSimulator({ nodes }: ConsensusSimulatorProps) {
             />
           </div>
           <div className="space-y-2">
-            <Label className="text-[10px] md:text-xs">Failure Rate: {failureRate}%</Label>
+            <Label className="text-[10px] md:text-xs">Chance a node fails each round: {failureRate}%</Label>
             <Slider
               value={[failureRate]}
               onValueChange={([value]) => setFailureRate(value)}
@@ -358,7 +203,7 @@ export function ConsensusSimulator({ nodes }: ConsensusSimulatorProps) {
                     cy={node.y}
                     r="18"
                     fill="none"
-                    stroke={getNodeColor(node.status)}
+                    stroke={getNodeColor(node)}
                     strokeWidth="2"
                     opacity="0.5"
                   >
@@ -384,7 +229,7 @@ export function ConsensusSimulator({ nodes }: ConsensusSimulatorProps) {
                   cx={node.x}
                   cy={node.y}
                   r="12"
-                  fill={getNodeColor(node.status)}
+                  fill={getNodeColor(node)}
                   stroke="white"
                   strokeWidth="2"
                   opacity={node.status === 'failed' ? 0.3 : 1}
@@ -408,15 +253,15 @@ export function ConsensusSimulator({ nodes }: ConsensusSimulatorProps) {
           <div className="absolute bottom-2 left-2 bg-background/90 backdrop-blur-sm rounded-lg p-1.5 md:p-2 text-[10px] md:text-xs space-y-0.5 md:space-y-1">
             <div className="flex items-center gap-1.5 md:gap-2">
               <div className="w-2 h-2 md:w-3 md:h-3 rounded-full bg-green-500 flex-shrink-0" />
-              <span>Active</span>
+              <span>Voted yes</span>
             </div>
             <div className="flex items-center gap-1.5 md:gap-2">
               <div className="w-2 h-2 md:w-3 md:h-3 rounded-full bg-blue-500 flex-shrink-0" />
-              <span>Proposing</span>
+              <span>Leader</span>
             </div>
             <div className="flex items-center gap-1.5 md:gap-2">
               <div className="w-2 h-2 md:w-3 md:h-3 rounded-full bg-yellow-500 flex-shrink-0" />
-              <span>Voting</span>
+              <span>Voted no</span>
             </div>
             <div className="flex items-center gap-1.5 md:gap-2">
               <div className="w-2 h-2 md:w-3 md:h-3 rounded-full bg-red-500 flex-shrink-0" />
@@ -429,7 +274,7 @@ export function ConsensusSimulator({ nodes }: ConsensusSimulatorProps) {
         <div className="space-y-2">
           <h4 className="text-xs md:text-sm font-medium">Recent Consensus Rounds</h4>
           <div className="space-y-1 max-h-32 overflow-y-auto">
-            {consensusHistory.slice().reverse().map((round, index) => (
+            {history.slice(-10).reverse().map((round) => (
               <div
                 key={round.round}
                 className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-2 bg-muted/30 rounded text-xs"
@@ -444,9 +289,9 @@ export function ConsensusSimulator({ nodes }: ConsensusSimulatorProps) {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-muted-foreground text-[10px] md:text-xs">
-                    {round.votes.size} votes
+                    {round.yes} yes, {round.needed} needed
                   </span>
-                  {round.status === 'committed' ? (
+                  {round.committed ? (
                     <CheckCircle className="h-3 w-3 md:h-4 md:w-4 text-green-500 flex-shrink-0" />
                   ) : (
                     <XCircle className="h-3 w-3 md:h-4 md:w-4 text-red-500 flex-shrink-0" />
@@ -454,7 +299,7 @@ export function ConsensusSimulator({ nodes }: ConsensusSimulatorProps) {
                 </div>
               </div>
             ))}
-            {consensusHistory.length === 0 && (
+            {history.length === 0 && (
               <div className="text-center py-4 text-muted-foreground text-[10px] md:text-xs">
                 No consensus rounds yet. Click Start to begin simulation.
               </div>
@@ -469,9 +314,10 @@ export function ConsensusSimulator({ nodes }: ConsensusSimulatorProps) {
             <div className="text-[10px] md:text-xs space-y-1">
               <p className="font-medium text-blue-500">How it works:</p>
               <p className="text-muted-foreground">
-                This simulator demonstrates Byzantine Fault Tolerant consensus similar to Xandeum's protocol. 
-                Nodes elect a leader, propose blocks, vote, and reach consensus with 2/3 majority. 
-                Failed nodes are automatically detected and recovered, ensuring network resilience.
+                A teaching model that runs only in your browser. It borrows twelve node names and does not talk to
+                the network or copy Xandeum's own protocol. A leader proposes, every working node votes, and more than
+                two thirds of all nodes must say yes. If they do not, another node leads the next round. A failed node
+                comes back after two rounds.
               </p>
             </div>
           </div>

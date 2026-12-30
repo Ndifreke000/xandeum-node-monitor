@@ -1,24 +1,23 @@
 export type PNodeStatus = 'online' | 'unstable' | 'offline';
 
 export interface PNodeMetrics {
-  latency: number; // ms
-  uptime: number; // percentage 0-100
+  latency: number | null; // ms to open a TCP connection, null when unknown
+  uptime: number; // time since last restart as a share of 7 days, 0-100
+  uptimeSeconds: number; // time since last restart
   lastSeen: string; // ISO timestamp
-  responseTime: number; // ms
-  gossipParticipation: number; // percentage 0-100
 }
 
 export interface PNodeHealthScore {
   total: number; // 0-100
   availability: number; // 0-100
   stability: number; // 0-100
-  responsiveness: number; // 0-100
+  responsiveness: number | null; // 0-100, null when latency is unknown
 }
 
 export interface PNodeStorage {
   used: number; // bytes
   committed: number; // bytes
-  usagePercent: number; // 0-1
+  usagePercent: number; // 0-100
 }
 
 export interface GeoData {
@@ -30,49 +29,50 @@ export interface GeoData {
 
 export interface PNode {
   id: string;
-  ip: string;
+  ip: string; // address with port, as the network reports it
   status: PNodeStatus;
   metrics: PNodeMetrics;
   health: PNodeHealthScore;
   storage: PNodeStorage;
   version?: string;
-  credits?: number;
-  rank?: number;
-  isPublic?: boolean;
+  credits: number | null; // null when the credits service did not answer
+  rank: number;
+  isPublic: boolean;
   isSeed: boolean;
-  discoveredAt: string;
-  sessions: PNodeSession[];
-  signals: PNodeSignal[];
   geo?: GeoData;
 }
 
-export interface PNodeSession {
-  start: string;
-  end: string | null;
-  status: PNodeStatus;
-  duration: number; // seconds
+/** One node as the API returns it. */
+export interface Pod {
+  address?: string | null;
+  pubkey?: string | null;
+  is_public?: boolean | null;
+  last_seen_timestamp?: number | null; // unix seconds
+  rpc_port?: number | null;
+  storage_committed?: number | null;
+  storage_usage_percent?: number | null; // 0-100
+  storage_used?: number | null;
+  uptime?: number | null; // seconds
+  version?: string | null;
+  credits?: number | null;
+  latency_ms?: number | null;
+  geo?: GeoData | null;
+  is_seed?: boolean;
 }
 
-export interface PNodeSignal {
-  type: 'disconnect' | 'latency_spike' | 'inactivity' | 'gossip_dropout';
-  severity: 'warning' | 'critical';
-  timestamp: string;
-  message: string;
+/** The result of one check of one node. */
+export interface NodeCheck {
+  timestamp: number; // unix seconds
+  latency_ms: number | null;
+  status: string | null;
 }
 
-export interface LatencyDataPoint {
-  timestamp: string;
-  latency: number;
-  isSpike: boolean;
-}
-
-export interface AvailabilityDataPoint {
-  timestamp: string;
-  status: PNodeStatus;
-}
-
-export interface RawRPCResponse {
-  timestamp: string;
-  method: string;
-  data: Record<string, unknown>;
+/** The whole network at one moment. */
+export interface NetworkPoint {
+  timestamp: number; // unix seconds
+  total_nodes: number;
+  online_nodes: number;
+  total_storage: number;
+  avg_health?: number;
+  avg_latency?: number | null;
 }

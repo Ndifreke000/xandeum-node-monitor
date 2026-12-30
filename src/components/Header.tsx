@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button';
-import { RefreshCw, Menu, FileCode, Network, Activity, Brain, Download, Bookmark } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { RefreshCw, Menu, FileCode, Network, Activity, Brain, Download } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,24 +13,21 @@ import { useState } from 'react';
 import { PNode } from '@/types/pnode';
 import { CommandMenu } from './CommandMenu';
 import { NetworkHealth } from './NetworkHealth';
+import { DataNotice } from './DataNotice';
+import { useNetwork } from '@/hooks/useNetwork';
 import { ThemeToggle } from './ThemeToggle';
 import { exportToCSV, exportToJSON, exportSummaryToJSON, exportSummaryToPDF } from '@/utils/export';
 
 interface HeaderProps {
-  onRefresh?: () => void;
-  isLoading?: boolean;
-  lastUpdated?: Date | null;
-  nodes?: PNode[];
   onSelectNode?: (node: PNode) => void;
 }
 
-export const Header = ({
-  onRefresh,
-  isLoading,
-  lastUpdated,
-  nodes = [],
-  onSelectNode = () => { }
-}: HeaderProps) => {
+export const Header = ({ onSelectNode }: HeaderProps) => {
+  const { nodes, mode, updatedAt, refetch, isFetching } = useNetwork();
+  const navigate = useNavigate();
+  const isSample = mode === 'sample';
+  // Pages without their own node view open the inspector
+  const selectNode = onSelectNode ?? ((node: PNode) => navigate(`/nodes/inspector?node=${encodeURIComponent(node.id)}`));
   const location = useLocation();
   const [isOpen, setIsOpen] = useState(false);
 
@@ -108,7 +105,7 @@ export const Header = ({
         {/* Center: Search - Hidden on mobile */}
         <div className="hidden md:flex flex-1 items-center justify-center px-4">
           <div className="w-full max-w-xs lg:max-w-md">
-            <CommandMenu nodes={nodes} onSelectNode={onSelectNode} />
+            <CommandMenu nodes={nodes} onSelectNode={selectNode} />
           </div>
         </div>
 
@@ -162,26 +159,37 @@ export const Header = ({
 
             <div className="w-px h-6 bg-border mx-1" />
 
+            <Button
+                variant="ghost"
+                size="icon"
+                className="h-9 w-9"
+                aria-label="Refresh"
+                title={updatedAt ? `Updated ${updatedAt.toLocaleTimeString()}` : undefined}
+                onClick={() => void refetch()}
+                disabled={isFetching}
+              >
+                <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
+              </Button>
             <ThemeToggle />
             
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-9 w-9">
+                <Button variant="ghost" size="icon" className="h-9 w-9" aria-label="Export">
                   <Download className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => exportToCSV(nodes)}>
+                <DropdownMenuItem onClick={() => exportToCSV(nodes, isSample)}>
                   Export Nodes (CSV)
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => exportToJSON(nodes)}>
+                <DropdownMenuItem onClick={() => exportToJSON(nodes, isSample)}>
                   Export Nodes (JSON)
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => exportSummaryToPDF(nodes)}>
+                <DropdownMenuItem onClick={() => exportSummaryToPDF(nodes, isSample)}>
                   <span className="font-medium">Export Summary (PDF)</span>
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => exportSummaryToJSON(nodes)}>
+                <DropdownMenuItem onClick={() => exportSummaryToJSON(nodes, isSample)}>
                   Export Summary (JSON)
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -211,25 +219,36 @@ export const Header = ({
               </Button>
             </Link>
             <div className="w-px h-6 bg-border mx-1" />
+            <Button
+                variant="ghost"
+                size="icon"
+                className="h-9 w-9"
+                aria-label="Refresh"
+                title={updatedAt ? `Updated ${updatedAt.toLocaleTimeString()}` : undefined}
+                onClick={() => void refetch()}
+                disabled={isFetching}
+              >
+                <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
+              </Button>
             <ThemeToggle />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-9 w-9">
+                <Button variant="ghost" size="icon" className="h-9 w-9" aria-label="Export">
                   <Download className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => exportToCSV(nodes)}>
+                <DropdownMenuItem onClick={() => exportToCSV(nodes, isSample)}>
                   Export Nodes (CSV)
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => exportToJSON(nodes)}>
+                <DropdownMenuItem onClick={() => exportToJSON(nodes, isSample)}>
                   Export Nodes (JSON)
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => exportSummaryToPDF(nodes)}>
+                <DropdownMenuItem onClick={() => exportSummaryToPDF(nodes, isSample)}>
                   <span className="font-medium">Export Summary (PDF)</span>
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => exportSummaryToJSON(nodes)}>
+                <DropdownMenuItem onClick={() => exportSummaryToJSON(nodes, isSample)}>
                   Export Summary (JSON)
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -239,7 +258,7 @@ export const Header = ({
           {/* Mobile Menu */}
           <Sheet open={isOpen} onOpenChange={setIsOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="md:hidden h-8 w-8">
+              <Button variant="ghost" size="icon" className="md:hidden h-10 w-10" aria-label="Open menu">
                 <Menu className="h-4 w-4" />
               </Button>
             </SheetTrigger>
@@ -252,7 +271,7 @@ export const Header = ({
 
                 <div className="px-2">
                   <div className="w-full mb-4">
-                    <CommandMenu nodes={nodes} onSelectNode={onSelectNode} />
+                    <CommandMenu nodes={nodes} onSelectNode={selectNode} />
                   </div>
                   <div className="flex gap-2 mb-2">
                     <ThemeToggle />
@@ -264,17 +283,17 @@ export const Header = ({
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => exportToCSV(nodes)}>
+                        <DropdownMenuItem onClick={() => exportToCSV(nodes, isSample)}>
                           Export Nodes (CSV)
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => exportToJSON(nodes)}>
+                        <DropdownMenuItem onClick={() => exportToJSON(nodes, isSample)}>
                           Export Nodes (JSON)
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => exportSummaryToPDF(nodes)}>
+                        <DropdownMenuItem onClick={() => exportSummaryToPDF(nodes, isSample)}>
                           <span className="font-medium">Export Summary (PDF)</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => exportSummaryToJSON(nodes)}>
+                        <DropdownMenuItem onClick={() => exportSummaryToJSON(nodes, isSample)}>
                           Export Summary (JSON)
                         </DropdownMenuItem>
                       </DropdownMenuContent>
@@ -286,6 +305,7 @@ export const Header = ({
           </Sheet>
         </div>
       </div>
+      <DataNotice />
     </header>
   );
 };

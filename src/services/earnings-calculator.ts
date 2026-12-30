@@ -22,20 +22,21 @@ export interface NodeConfiguration {
   latency: number; // ms
 }
 
+/** Xandeum publishes no fixed rate, so both numbers are the visitor's own. */
+export interface EarningsRates {
+  perGBPerDay: number; // STOINC earned per GB per day
+  price: number; // USD for one STOINC
+}
+
 /**
- * Calculate STOINC earnings based on network data and node configuration
+ * Estimate STOINC earnings from a rate, a price and a node configuration.
+ * The multipliers are assumptions made by this site.
  */
 export function calculateEarnings(
   config: NodeConfiguration,
   costs: OperatorCosts,
-  networkNodes: PNode[]
+  rates: EarningsRates
 ): EarningsCalculation {
-  // Calculate network averages for baseline
-  const networkAvg = calculateNetworkAverages(networkNodes);
-  
-  // Base earnings per GB per day (derived from network data)
-  const baseEarningsPerGB = networkAvg.avgCreditsPerGB;
-  
   // Performance multipliers
   const uptimeMultiplier = config.uptime / 100;
   const latencyMultiplier = calculateLatencyMultiplier(config.latency);
@@ -44,7 +45,7 @@ export function calculateEarnings(
   // Calculate daily earnings
   const dailyEarnings = 
     config.storageGB * 
-    baseEarningsPerGB * 
+    rates.perGBPerDay * 
     uptimeMultiplier * 
     latencyMultiplier * 
     storageMultiplier;
@@ -62,9 +63,8 @@ export function calculateEarnings(
   const dailyCost = totalMonthlyCost / 30;
   
   // Calculate net profit
-  const dailyProfit = dailyEarnings - dailyCost;
-  const monthlyProfit = monthlyEarnings - totalMonthlyCost;
-  const yearlyProfit = yearlyEarnings - (totalMonthlyCost * 12);
+  const dailyProfit = dailyEarnings * rates.price - dailyCost;
+  const yearlyProfit = yearlyEarnings * rates.price - (totalMonthlyCost * 12);
   
   // Calculate break-even
   const breakEvenDays = dailyProfit > 0 
@@ -84,55 +84,6 @@ export function calculateEarnings(
     yearly: Math.max(0, yearlyEarnings),
     breakEvenDays,
     roi
-  };
-}
-
-/**
- * Calculate network-wide averages from real node data
- */
-function calculateNetworkAverages(nodes: PNode[]) {
-  if (nodes.length === 0) {
-    return {
-      avgCreditsPerGB: 0.5, // Fallback default
-      avgUptime: 95,
-      avgLatency: 100
-    };
-  }
-  
-  const onlineNodes = nodes.filter(n => n.status === 'online');
-  
-  // Calculate average credits per GB
-  let totalCreditsPerGB = 0;
-  let validNodes = 0;
-  
-  onlineNodes.forEach(node => {
-    const storageGB = (node.storage?.committed || 0) / (1024 * 1024 * 1024);
-    const credits = node.credits || 0;
-    
-    if (storageGB > 0 && credits > 0) {
-      totalCreditsPerGB += credits / storageGB;
-      validNodes++;
-    }
-  });
-  
-  const avgCreditsPerGB = validNodes > 0 
-    ? totalCreditsPerGB / validNodes 
-    : 0.5; // Fallback
-  
-  // Calculate average uptime
-  const avgUptime = onlineNodes.length > 0
-    ? onlineNodes.reduce((sum, n) => sum + (n.metrics?.uptime || 0), 0) / onlineNodes.length
-    : 95;
-  
-  // Calculate average latency
-  const avgLatency = onlineNodes.length > 0
-    ? onlineNodes.reduce((sum, n) => sum + (n.metrics?.latency || 0), 0) / onlineNodes.length
-    : 100;
-  
-  return {
-    avgCreditsPerGB: Math.max(0.1, avgCreditsPerGB), // Minimum 0.1
-    avgUptime,
-    avgLatency
   };
 }
 
@@ -254,7 +205,8 @@ export function compareToNetwork(
   
   // Latency percentile (lower is better, so invert)
   const latencyValues = onlineNodes
-    .map(n => n.metrics?.latency || 0)
+    .map(n => n.metrics.latency)
+    .filter((l): l is number => l !== null)
     .sort((a, b) => a - b);
   const latencyPercentile = 100 - calculatePercentile(config.latency, latencyValues);
   

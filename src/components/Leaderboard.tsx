@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatCredits } from '@/lib/format';
 import { PNode } from '@/types/pnode';
 import { Card, CardContent } from '@/components/ui/card';
 import { Trophy, Coins, Database, Activity, ChevronDown, ChevronUp } from 'lucide-react';
@@ -43,7 +44,7 @@ export function Leaderboard({ nodes, onSelectNode }: LeaderboardProps) {
             <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                     <Trophy className="w-5 h-5 text-yellow-500" />
-                    <h2 className="text-lg font-semibold">Top Performers</h2>
+                    <h2 className="text-lg font-semibold">Most Credits</h2>
                     <Badge variant="secondary" className="text-xs">
                         {sortedNodes.length} Total
                     </Badge>
@@ -87,7 +88,7 @@ export function Leaderboard({ nodes, onSelectNode }: LeaderboardProps) {
                                     </div>
                                 </div>
                                 <Badge variant="outline" className="bg-background/50 border-border/50 text-[10px]">
-                                    <Activity className="w-2.5 h-2.5 mr-1 text-green-500" />
+                                    <Activity className={`w-2.5 h-2.5 mr-1 ${node.status === 'online' ? 'text-green-500' : 'text-red-500'}`} />
                                     {node.status.toUpperCase()}
                                 </Badge>
                             </div>
@@ -104,7 +105,7 @@ export function Leaderboard({ nodes, onSelectNode }: LeaderboardProps) {
                                         <Coins className="w-3 h-3 text-yellow-500" />
                                         Credits
                                     </div>
-                                    <div className="font-mono font-bold text-sm">{node.credits?.toLocaleString() || 0}</div>
+                                    <div className="font-mono font-bold text-sm">{formatCredits(node.credits)}</div>
                                 </div>
                                 <div className="flex justify-between items-center">
                                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground">

@@ -21,7 +21,8 @@ import {
   getRecommendedConfigs,
   compareToNetwork,
   type NodeConfiguration,
-  type OperatorCosts
+  type OperatorCosts,
+  type EarningsRates
 } from '@/services/earnings-calculator';
 import { PNode } from '@/types/pnode';
 import {
@@ -49,7 +50,9 @@ export function EarningsCalculator({ nodes }: EarningsCalculatorProps) {
     monthlyMaintenance: 20
   });
 
-  const earnings = calculateEarnings(config, costs, nodes);
+  const [rates, setRates] = useState<EarningsRates>({ perGBPerDay: 0.1, price: 0.05 });
+
+  const earnings = calculateEarnings(config, costs, rates);
   const comparison = compareToNetwork(config, nodes);
   const recommended = getRecommendedConfigs();
 
@@ -59,8 +62,8 @@ export function EarningsCalculator({ nodes }: EarningsCalculatorProps) {
   };
 
   const totalMonthlyCost = costs.monthlyElectricity + costs.monthlyBandwidth + costs.monthlyMaintenance;
-  const monthlyProfit = earnings.monthly - totalMonthlyCost;
-  const yearlyProfit = earnings.yearly - (totalMonthlyCost * 12);
+  const monthlyProfit = earnings.monthly * rates.price - totalMonthlyCost;
+  const yearlyProfit = earnings.yearly * rates.price - (totalMonthlyCost * 12);
 
   return (
     <Card className="border-2 border-primary/20">
@@ -72,13 +75,9 @@ export function EarningsCalculator({ nodes }: EarningsCalculatorProps) {
               STOINC Earnings Calculator
             </CardTitle>
             <CardDescription>
-              Calculate potential earnings and ROI for running a pNode
+              Estimate what a pNode could earn. Xandeum publishes no fixed rate, so the rate and price are examples to replace with your own.
             </CardDescription>
           </div>
-          <Badge variant="outline" className="gap-1">
-            <TrendingUp className="h-3 w-3" />
-            Live Data
-          </Badge>
         </div>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -103,7 +102,7 @@ export function EarningsCalculator({ nodes }: EarningsCalculatorProps) {
 
         <Tabs defaultValue="config" className="w-full">
           <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="config">Configuration</TabsTrigger>
+            <TabsTrigger value="config">Setup</TabsTrigger>
             <TabsTrigger value="costs">Costs</TabsTrigger>
             <TabsTrigger value="results">Results</TabsTrigger>
           </TabsList>
@@ -183,20 +182,20 @@ export function EarningsCalculator({ nodes }: EarningsCalculatorProps) {
             <div className="p-4 bg-muted/50 rounded-lg border space-y-2">
               <div className="flex items-center gap-2 text-sm font-medium">
                 <Award className="h-4 w-4 text-primary" />
-                Network Comparison
+                Compared with online nodes
               </div>
               <div className="grid grid-cols-3 gap-3 text-xs">
                 <div>
                   <div className="text-muted-foreground">Storage</div>
-                  <div className="font-bold">{comparison.storagePercentile}th percentile</div>
+                  <div className="font-bold">Above {comparison.storagePercentile}%</div>
                 </div>
                 <div>
                   <div className="text-muted-foreground">Uptime</div>
-                  <div className="font-bold">{comparison.uptimePercentile}th percentile</div>
+                  <div className="font-bold">Above {comparison.uptimePercentile}%</div>
                 </div>
                 <div>
                   <div className="text-muted-foreground">Latency</div>
-                  <div className="font-bold">{comparison.latencyPercentile}th percentile</div>
+                  <div className="font-bold">Faster than {comparison.latencyPercentile}%</div>
                 </div>
               </div>
               <Badge className="mt-2">{comparison.overallRank}</Badge>
@@ -205,6 +204,31 @@ export function EarningsCalculator({ nodes }: EarningsCalculatorProps) {
 
           {/* Costs Tab */}
           <TabsContent value="costs" className="space-y-4 mt-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="rate">STOINC per GB per day (example)</Label>
+                <Input
+                  id="rate"
+                  type="number"
+                  min={0}
+                  step={0.01}
+                  value={rates.perGBPerDay}
+                  onChange={(e) => setRates({ ...rates, perGBPerDay: Number(e.target.value) })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="price">Price of one STOINC in USD (example)</Label>
+                <Input
+                  id="price"
+                  type="number"
+                  min={0}
+                  step={0.01}
+                  value={rates.price}
+                  onChange={(e) => setRates({ ...rates, price: Number(e.target.value) })}
+                />
+              </div>
+            </div>
+
             {/* Hardware Cost */}
             <div className="space-y-2">
               <Label>Initial Hardware Cost</Label>
@@ -382,8 +406,8 @@ export function EarningsCalculator({ nodes }: EarningsCalculatorProps) {
 
             {/* Disclaimer */}
             <div className="p-3 bg-yellow-500/10 border border-yellow-500/20 rounded-lg text-xs text-muted-foreground">
-              <strong>Note:</strong> Calculations are estimates based on current network data. 
-              Actual earnings may vary based on network conditions, storage demand, and node performance.
+              <strong>Note:</strong> This is a what-if tool, not a forecast. The bonuses for speed, uptime and size are
+              assumptions made by this site.
             </div>
           </TabsContent>
         </Tabs>

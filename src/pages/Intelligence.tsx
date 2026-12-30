@@ -1,26 +1,21 @@
-import { useQuery } from '@tanstack/react-query';
 import { Header } from '@/components/Header';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AnomalyDetectionDashboard } from '@/components/AnomalyDetectionDashboard';
 import { ReputationLeaderboard } from '@/components/ReputationLeaderboard';
-import { PredictiveMaintenanceDashboard } from '@/components/PredictiveMaintenanceDashboard';
-import { prpcService } from '@/services/prpc';
+import { MaintenanceDashboard } from '@/components/MaintenanceDashboard';
+import { useNetwork } from '@/hooks/useNetwork';
 import { ArrowLeft, Activity, Trophy, Wrench } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 export default function Intelligence() {
   const navigate = useNavigate();
 
-  const { data: nodes = [] } = useQuery({
-    queryKey: ['pnodes-intelligence'],
-    queryFn: () => prpcService.getAllPNodes(),
-    refetchInterval: 30000,
-  });
+  const { nodes } = useNetwork();
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
-      <Header nodes={nodes} onSelectNode={() => {}} />
+      <Header />
 
       <div className="w-full px-3 md:px-6 py-4 pb-0">
         <Button
@@ -39,7 +34,7 @@ export default function Intelligence() {
         <div className="space-y-2">
           <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Network Intelligence</h1>
           <p className="text-sm md:text-base text-muted-foreground">
-            AI-powered anomaly detection, reputation scoring, and predictive maintenance
+            Unusual nodes, reputation scores and nodes that need care. All of it comes from fixed rules, not AI.
           </p>
         </div>
 
@@ -52,12 +47,12 @@ export default function Intelligence() {
             </TabsTrigger>
             <TabsTrigger value="reputation" className="flex items-center gap-1 md:gap-2 text-xs md:text-sm">
               <Trophy className="h-3 w-3 md:h-4 md:w-4" />
-              <span className="hidden sm:inline">Reputation System</span>
+              <span className="hidden sm:inline">Reputation</span>
               <span className="sm:hidden">Reputation</span>
             </TabsTrigger>
             <TabsTrigger value="predictive" className="flex items-center gap-1 md:gap-2 text-xs md:text-sm">
               <Wrench className="h-3 w-3 md:h-4 md:w-4" />
-              <span className="hidden sm:inline">Predictive Maintenance</span>
+              <span className="hidden sm:inline">Maintenance</span>
               <span className="sm:hidden">Maintenance</span>
             </TabsTrigger>
           </TabsList>
@@ -71,7 +66,7 @@ export default function Intelligence() {
           </TabsContent>
 
           <TabsContent value="predictive" className="space-y-4">
-            <PredictiveMaintenanceDashboard nodes={nodes} />
+            <MaintenanceDashboard nodes={nodes} />
           </TabsContent>
         </Tabs>
       </main>
