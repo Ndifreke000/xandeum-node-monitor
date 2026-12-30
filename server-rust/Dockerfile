@@ -1,27 +1,13 @@
-# Build Stage
-FROM rust:1.83-slim-bookworm as builder
-
+FROM rust:1-slim-bookworm AS builder
 WORKDIR /usr/src/app
-COPY . .
-
-# Install build dependencies (OpenSSL)
 RUN apt-get update && apt-get install -y pkg-config libssl-dev
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+RUN cargo build --release --locked
 
-RUN cargo build --release
-
-# Runtime Stage
 FROM debian:bookworm-slim
-
 WORKDIR /app
-
-# Install runtime dependencies (OpenSSL, CA Certificates)
-RUN apt-get update && apt-get install -y libssl-dev ca-certificates && rm -rf /var/lib/apt/lists/*
-
-# Copy the binary from the builder stage
+RUN apt-get update && apt-get install -y libssl3 ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /usr/src/app/target/release/server-rust .
-
-# Expose the port
 EXPOSE 3001
-
-# Run the binary
 CMD ["./server-rust"]

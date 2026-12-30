@@ -1,28 +1,28 @@
 services:
   backend:
-    build:
-      context: ./server-rust
-      dockerfile: Dockerfile
+    build: ./server-rust
     ports:
       - "3001:3001"
     volumes:
-      - xandeum_data:/app
+      - xandeum_data:/data
     environment:
       - PORT=3001
-      - DATABASE_URL=sqlite:xandeum.db
-    restart: always
+      - DATABASE_URL=sqlite:/data/xandeum.db
+      # Optional, comma separated. Asked before the built-in nodes.
+      - PRPC_SEEDS=${PRPC_SEEDS:-}
+    restart: unless-stopped
 
   frontend:
     build:
       context: .
-      dockerfile: Dockerfile
+      args:
+        # The address of the backend as the visitor's browser sees it
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3001}
     ports:
       - "8080:80"
-    environment:
-      - VITE_API_URL=http://localhost:3001
     depends_on:
       - backend
-    restart: always
+    restart: unless-stopped
 
 volumes:
   xandeum_data:
