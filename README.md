@@ -1,416 +1,125 @@
 # Xandeum Observer
 
-**Enterprise-grade analytics and monitoring platform for Xandeum pNode operators**
+A website that watches the storage nodes (pNodes) of the Xandeum network. It shows which nodes are up, how fast they
+answer, how full they are, and which ones need care.
 
-Xandeum Observer is a comprehensive real-time monitoring and analytics platform designed for operators of Xandeum storage provider nodes (pNodes). Built with production-quality code and modern web technologies, it provides deep insights into network health, node performance, and operational metrics.
+Live site: https://xandeum-observer.vercel.app
 
-## Overview
+![The dashboard on a computer](docs/dashboard.png)
 
-Xandeum is building a scalable storage layer for Solana dApps - a second tier of Solana accounts that can grow to exabytes and beyond. This platform helps operators monitor, optimize, and manage their pNodes effectively.
+If the network cannot be reached, the site shows **sample data**: 48 made-up nodes, with a notice at the top of every
+page and a Retry button. Add `?sample` to the address to see it at any time.
 
-## Quick Start
+## Run it
 
-### Prerequisites
-
-- Node.js 18+ and npm
-- Rust (latest stable)
-- Git
-
-### Installation
+You need Node.js 20 or newer.
 
 ```bash
-# Clone the repository
 git clone https://github.com/Ndifreke000/xandeum-observer.git
 cd xandeum-observer
-
-# Install dependencies
 npm install
-
-# Start development server
 npm run dev
 ```
 
-The application will be available at `http://localhost:5173`
+Open http://localhost:8080. One command runs the site and the small data function behind it. No keys are needed.
 
-### Production Build
+Checks:
 
 ```bash
-# Build for production
+npm run type-check
+npm test
 npm run build
-
-# Preview production build
-npm run preview
+npm run preview   # serves the built site on http://localhost:4173
 ```
 
-### Docker Deployment
+## What it does
+
+- **Dashboard:** network totals, a globe or flat map, nodes with the most credits, trends, and a list of every node with
+  search, filters and sorting. Compare two nodes side by side. Export to CSV, JSON or PDF.
+- **Node Inspector:** health, latency, storage, recent checks and suggestions for one node. The address can be shared.
+- **Intelligence:** unusual nodes, a reputation score, and nodes with warning signs.
+- **Advanced:** alerts, uptime and latency targets, suggestions, and a consensus simulator for learning.
+- **Earnings calculator:** a what-if tool. Xandeum publishes no fixed rate, so the rate and price are examples to change.
+
+Everything is calculated with fixed rules. No AI is used.
+
+### Status and health
+
+| Status | Rule |
+| --- | --- |
+| Online | seen by the network in the last 2 minutes |
+| Unstable | seen in the last 10 minutes |
+| Offline | not seen for 10 minutes |
+
+Basic health is uptime (40%), status (35%) and latency (25%). Uptime is the time since the last restart, as a share of
+7 days. The graded score, A+ to F, adds storage use and credits. Unknown latency or credits are left
+out, not counted as zero.
+
+### Alerts
+
+The rules run every 30 seconds while the site is open:
+
+| Rule | Repeats after |
+| --- | --- |
+| Node offline | 30 minutes |
+| Latency above 500ms | 60 minutes |
+| More than 2.5 times slower than the network average, and above 100ms | 60 minutes |
+| Storage more than 90% full | 120 minutes |
+| Basic health below 50, unless the node is online and only its latency is unknown | 60 minutes |
+
+Star nodes to be told only about those. Alerts can also go to a Telegram chat through your own bot. The bot token stays
+in the open tab and is never saved.
+
+Shortcuts: Ctrl or Cmd + K to search, R to refresh, ? for the rest.
+
+## Where the data comes from
+
+| Data | Source |
+| --- | --- |
+| Nodes, storage, version, uptime, last seen | `get-pods-with-stats`, asked from public Xandeum nodes on port 6000 |
+| Credits | podcredits.xandeum.network |
+| Latency | time to open a connection to each node, measured from the server, up to three tries |
+| Location | ip-api.com, from the node's address |
+
+A browser cannot ask the nodes directly: they use plain HTTP, send no CORS headers, and use a port that browsers block.
+So [`api/pods.js`](api/pods.js) asks four known nodes at once, keeps the first answer and adds the rest. It runs as a
+Vercel function when hosted, and inside Vite on your computer. If the known nodes stop answering, set `PRPC_SEEDS` to a
+comma separated list of others.
+
+## Optional: keep history
+
+The site alone remembers only what it saw since you opened it. To record checks all day, run the Rust server too. It
+stores 7 days in SQLite.
 
 ```bash
-# Using Docker Compose (recommended)
-docker-compose up --build
-
-# Frontend: http://localhost:8080
-# Backend API: http://localhost:3002
+cd server-rust
+cargo run --release                                  # http://localhost:3001
+VITE_API_URL=http://localhost:3001 npm run dev       # in another terminal, from the main folder
 ```
 
-## Core Features
+Or run both with Docker: `docker compose up --build`, then open http://localhost:8080.
 
-### Real-Time Monitoring
-- Live pNode discovery via pRPC gossip protocol
-- Real-time metrics: uptime, latency, storage capacity, health scores
-- Network-wide statistics and performance tracking
-- Geographic distribution analysis
+| Path | Answer |
+| --- | --- |
+| `/pods` | every node, or 503 if no node has answered for 2 minutes |
+| `/node/{id}` | one node |
+| `/node/{id}/history` | the last 100 checks of one node |
+| `/history` | the last 100 network totals |
+| `/health` | whether the data is fresh |
 
-### Health Scoring System
-Composite health scoring algorithm that evaluates nodes across multiple dimensions:
-- **Uptime Performance** (30% weight)
-- **Health Metrics** (25% weight)
-- **Storage Reliability** (20% weight)
-- **Latency Performance** (15% weight)
-- **Network Contribution** (10% weight)
+Settings: `PORT`, `DATABASE_URL` and `PRPC_SEEDS`.
 
-Scores range from 0-100 with letter grades (A+ to F) and trend indicators.
+## Limits
 
-### Advanced Filtering
-Multi-dimensional filtering system with:
-- Search by IP, ID, or location
-- Filter by status, region, version
-- Health score range filtering
-- Uptime and latency thresholds
-- Storage capacity filters
-- Quick filter presets (Top Performers, Reliable Nodes, High Capacity, etc.)
+- Alerts stop when you close the site.
+- Latency depends on where the server is. A node that does not answer the test shows "Unknown".
+- The four known nodes were checked on 29 December 2026. They can go away.
+- Uptime and latency targets are set by this site, not by Xandeum. Storage proofs are not checked on chain.
+- The simulator is a teaching model, not Xandeum's own protocol.
 
-### STOINC Earnings Calculator
-ROI calculator for pNode operators featuring:
-- Earnings projections (daily, weekly, monthly, yearly)
-- Break-even analysis
-- ROI calculations
-- Cost analysis (hardware, electricity, bandwidth, maintenance)
-- Network comparison and percentile rankings
-- Three preset configurations (Starter, Professional, Enterprise)
+## Code
 
-### Node Comparison
-Side-by-side comparison of up to 2 nodes with:
-- Health score comparison
-- Performance metrics
-- Storage capacity
-- Earnings comparison
-- Overall winner determination
+React, TypeScript, Vite, Tailwind and Recharts. The rules are in `src/services` and `src/lib`, pages in `src/pages`,
+tests in `tests`. Old documents and a December 2025 copy of the network's answer are in `docs/history`.
 
-### Network Intelligence
-AI-powered analytics including:
-- Anomaly detection with severity classification
-- Reputation scoring and leaderboards
-- Predictive maintenance recommendations
-- Performance optimization suggestions
-- Network health trends and forecasting
-
-### Consensus Simulator
-Interactive Byzantine Fault Tolerant consensus visualization:
-- Real-time consensus algorithm demonstration
-- Leader election (Raft-inspired)
-- Quorum-based voting (2/3 majority)
-- Automatic failure detection and recovery
-- Configurable simulation parameters
-- Educational tool for understanding distributed systems
-
-### SLA Verification
-On-chain storage proof verification:
-- Real-time SLA compliance tracking
-- Uptime, latency, and storage reliability monitoring
-- Violation detection with severity levels
-- Historical trend analysis
-- Proof submission rate tracking
-
-### Web3 Alerts
-Multi-channel alerting system:
-- XMTP wallet-to-wallet messaging
-- Telegram bot integration
-- Configurable alert rules
-- Alert history tracking
-- Test alert functionality
-
-### Data Visualization
-- Interactive 3D globe showing node locations
-- Network topology maps
-- Historical performance charts
-- 24-hour trend analysis
-- Regional distribution analytics
-
-### User Experience
-- Dark/light mode support
-- Keyboard shortcuts (⌘K for command palette)
-- Bookmarks system
-- Export functionality (CSV, JSON, PDF)
-- Mobile-responsive design
-- Real-time data updates
-
-## Architecture
-
-### Frontend Stack
-- **Framework**: React 18 with TypeScript
-- **Build Tool**: Vite
-- **UI Library**: shadcn/ui + Radix UI
-- **Styling**: TailwindCSS
-- **3D Graphics**: Three.js + react-globe.gl
-- **Charts**: Recharts
-- **State Management**: TanStack Query (React Query)
-- **Routing**: React Router v6
-
-### Backend Stack
-- **Language**: Rust
-- **Framework**: Axum (async web framework)
-- **Runtime**: Tokio
-- **Database**: SQLite with SQLx
-- **API**: RESTful JSON API
-- **Integration**: Direct pRPC protocol integration
-
-### Project Structure
-
-```
-xandeum-observer/
-├── src/
-│   ├── components/          # React components
-│   │   ├── ui/             # Base UI components (shadcn/ui)
-│   │   ├── *Dashboard.tsx  # Feature dashboards
-│   │   ├── *Panel.tsx      # Feature panels
-│   │   └── *.tsx           # Other components
-│   ├── pages/              # Route pages
-│   │   ├── Index.tsx       # Main dashboard
-│   │   ├── AdvancedFeatures.tsx
-│   │   ├── Intelligence.tsx
-│   │   └── BlockNodeEDA.tsx
-│   ├── services/           # Business logic
-│   │   ├── prpc.ts         # pRPC integration
-│   │   ├── health-score.ts # Health scoring
-│   │   ├── earnings-calculator.ts
-│   │   └── *.ts            # Other services
-│   ├── hooks/              # Custom React hooks
-│   ├── utils/              # Utility functions
-│   └── types/              # TypeScript types
-├── server-rust/            # Rust backend
-│   ├── src/
-│   │   ├── main.rs
-│   │   └── *.rs
-│   └── Cargo.toml
-├── public/                 # Static assets
-└── dist/                   # Production build
-```
-
-## API Integration
-
-### pRPC Endpoints
-
-The platform integrates with Xandeum's pRPC protocol:
-
-```typescript
-// Get all pNodes
-GET /pods
-
-// Get specific pNode
-GET /pod/{id}
-
-// Response format
-{
-  id: string,
-  address: string,
-  status: 'online' | 'unstable' | 'offline',
-  health: { total: number },
-  storage: { used: number, committed: number },
-  metrics: { uptime: number, latency: number },
-  geo: { country: string, city: string },
-  version: string,
-  credits: number
-}
-```
-
-### Backend API
-
-Rust backend provides additional endpoints:
-
-```
-GET  /pods              # List all pNodes
-GET  /pod/:id           # Get pNode details
-GET  /network/stats     # Network statistics
-GET  /health            # Health check
-```
-
-## Configuration
-
-### Environment Variables
-
-Create a `.env` file in the root directory:
-
-```bash
-# Frontend
-VITE_API_URL=http://localhost:3002
-
-# Backend (server-rust/.env)
-DATABASE_URL=sqlite:xandeum.db
-PORT=3002
-
-# Optional: Telegram Bot
-TELEGRAM_BOT_TOKEN=your_bot_token
-TELEGRAM_CHAT_ID=your_chat_id
-```
-
-### Telegram Bot Setup
-
-1. Message @BotFather on Telegram
-2. Create a new bot with `/newbot`
-3. Copy the bot token
-4. Message @userinfobot to get your chat ID
-5. Add both to `.env` file
-
-## Usage Guide
-
-### Main Dashboard
-
-The main dashboard provides an overview of the entire network:
-
-1. **Network Statistics**: Key metrics at a glance
-2. **Network Insights**: Predictive analytics and trends
-3. **24h Trends**: Historical performance charts
-4. **Earnings Calculator**: ROI projections
-5. **Leaderboard**: Top performing nodes
-6. **3D Globe**: Geographic visualization
-7. **Node Registry**: Filterable list of all pNodes
-
-### Advanced Filtering
-
-Access advanced filters via the "Advanced Filters" button:
-
-1. Select quick presets or customize filters
-2. Adjust health score, uptime, latency ranges
-3. Filter by region, status, or version
-4. Sort by any metric
-5. Results update in real-time
-
-### Node Comparison
-
-Compare nodes to make informed decisions:
-
-1. Click on a node to view details
-2. Click "Compare" on another node
-3. View side-by-side metrics
-4. See overall winner determination
-
-### Earnings Calculator
-
-Calculate potential earnings:
-
-1. Navigate to the calculator section
-2. Choose a preset or customize configuration
-3. Input your costs
-4. View earnings projections and ROI
-5. Compare against network averages
-
-### Intelligence Features
-
-Access AI-powered features via the Intelligence page:
-
-1. **Anomaly Detection**: Identify unusual behavior
-2. **Reputation System**: Node reliability rankings
-3. **Predictive Maintenance**: Proactive recommendations
-
-### Advanced Features
-
-Explore advanced capabilities:
-
-1. **Consensus Simulator**: Learn about distributed consensus
-2. **SLA Verification**: Verify storage proofs
-3. **Web3 Alerts**: Configure notifications
-4. **AI Optimization**: Get performance recommendations
-
-## Performance
-
-- **Initial Load**: <2 seconds
-- **API Response**: <100ms average
-- **Real-time Updates**: 30-second polling interval
-- **Build Size**: ~3MB (gzipped)
-- **Mobile Optimized**: Fully responsive
-
-## Browser Support
-
-- Chrome/Edge 90+
-- Firefox 88+
-- Safari 14+
-- Mobile browsers (iOS Safari, Chrome Mobile)
-
-## Development
-
-### Available Scripts
-
-```bash
-npm run dev          # Start development server
-npm run build        # Build for production
-npm run preview      # Preview production build
-npm run lint         # Run ESLint
-npm run type-check   # Run TypeScript compiler
-```
-
-### Code Quality
-
-- **TypeScript**: 100% type-safe
-- **ESLint**: Configured with recommended rules
-- **Zero Errors**: Production build has zero TypeScript errors
-- **Testing**: Component and integration tests
-
-## Deployment
-
-### Vercel (Recommended for Frontend)
-
-```bash
-# Install Vercel CLI
-npm i -g vercel
-
-# Deploy
-vercel --prod
-```
-
-### Render (Recommended for Backend)
-
-1. Connect your GitHub repository
-2. Select `server-rust` directory
-3. Build command: `cargo build --release`
-4. Start command: `./target/release/server`
-
-### Docker
-
-```bash
-# Build and run with Docker Compose
-docker-compose up -d
-
-# Or build manually
-docker build -t xandeum-observer .
-docker run -p 8080:80 xandeum-observer
-```
-
-## Contributing
-
-Contributions are welcome! Please follow these guidelines:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-## License
-
-MIT License - see [LICENSE](LICENSE) file for details
-
-## Support
-
-- **Documentation**: See [FEATURES.md](FEATURES.md) for detailed feature documentation
-- **Issues**: [GitHub Issues](https://github.com/Ndifreke000/xandeum-observer/issues)
-- **Discord**: [Xandeum Discord](https://discord.gg/uqRSmmM5m)
-
-## Acknowledgments
-
-Built for the Xandeum ecosystem with modern web technologies and production-grade architecture.
-
----
-
-**Status**: Production Ready  
-**Version**: 1.0.0  
-**Last Updated**: December 2024
+MIT license. See [LICENSE](LICENSE).

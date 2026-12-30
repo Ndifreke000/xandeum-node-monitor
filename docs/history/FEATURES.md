@@ -1,3 +1,6 @@
+> Old document, kept for the record. It describes features that were never finished or have since been removed.
+> The current description is in the [README](../../README.md).
+
 # Technical Documentation
 
 Complete technical documentation for the Xandeum Observer platform, including architecture, implementation details, API specifications, and feature documentation.
